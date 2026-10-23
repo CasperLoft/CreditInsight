@@ -38,3 +38,11 @@ Thumbs.db
 *.key
 *.pfx
 *.p12
+
+# Java / Maven
+target/
+*.class
+*.jar
+!**/.mvn/wrapper/maven-wrapper.jar
+dependency-reduced-pom.xml
+*.iml
