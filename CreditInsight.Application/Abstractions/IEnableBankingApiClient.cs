@@ -8,6 +8,9 @@ namespace CreditInsight.Application.Abstractions;
 /// </summary>
 public interface IEnableBankingApiClient
 {
+    /// <summary>Returns details of the calling application; succeeds only if the signed JWT is accepted.</summary>
+    Task<JsonElement> GetApplicationAsync(CancellationToken cancellationToken = default);
+
     Task<Uri> StartAuthorizationAsync(string country, string aspspName, string state, CancellationToken cancellationToken = default);
 
     Task<JsonElement> CreateSessionAsync(string authorizationCode, CancellationToken cancellationToken = default);

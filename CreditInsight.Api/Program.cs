@@ -20,6 +20,23 @@ app.Services.GetRequiredService<IEnableBankingJwtProvider>().GetToken();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+
+    // Dev-only smoke test: succeeds only if Enable Banking accepts our application ID and signed JWT.
+    app.MapGet("/dev/enablebanking/application", async (
+        IEnableBankingApiClient enableBanking,
+        CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            return Results.Ok(await enableBanking.GetApplicationAsync(cancellationToken));
+        }
+        catch (EnableBankingApiException exception)
+        {
+            return Results.Problem(
+                $"Enable Banking rejected the request with status {(int)exception.StatusCode}.",
+                statusCode: StatusCodes.Status502BadGateway);
+        }
+    });
 }
 
 app.UseHttpsRedirection();

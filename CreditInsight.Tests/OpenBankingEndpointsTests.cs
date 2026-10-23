@@ -66,6 +66,9 @@ public sealed class FakeEnableBankingClient : IEnableBankingApiClient
     public string? State { get; private set; }
     private int _accountOnePage;
 
+    public Task<JsonElement> GetApplicationAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Json("{}"));
+
     public Task<Uri> StartAuthorizationAsync(string country, string aspspName, string state, CancellationToken cancellationToken = default)
     {
         State = state;

@@ -14,6 +14,9 @@ public sealed class EnableBankingApiClient(
 {
     private readonly EnableBankingOptions _options = options.Value;
 
+    public Task<JsonElement> GetApplicationAsync(CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Get, "application", null, cancellationToken);
+
     public async Task<Uri> StartAuthorizationAsync(
         string country,
         string aspspName,
