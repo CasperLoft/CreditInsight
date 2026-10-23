@@ -1,3 +1,4 @@
+using CreditInsight.Application.Abstractions;
 using CreditInsight.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -8,6 +9,9 @@ builder.Services.AddOpenApi();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
+
+// Resolve eagerly so a missing or malformed private key fails at startup, not on the first call.
+app.Services.GetRequiredService<IEnableBankingJwtProvider>().GetToken();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
