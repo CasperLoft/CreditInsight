@@ -1,0 +1,6 @@
+@CreditInsight_HostAddress = http://localhost:5261
+
+GET {{CreditInsight_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

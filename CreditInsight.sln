@@ -1,0 +1,34 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CreditInsight.Api", "CreditInsight.Api\CreditInsight.Api.csproj", "{78C49A33-3240-4A90-9559-D1914F1C217D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CreditInsight.Domain", "CreditInsight.Domain\CreditInsight.Domain.csproj", "{75E21E70-FFBA-4617-9257-634CBB752EBD}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CreditInsight.Application", "CreditInsight.Application\CreditInsight.Application.csproj", "{AE9F213E-3621-4E9A-888F-77B9470674B7}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CreditInsight.Infrastructure", "CreditInsight.Infrastructure\CreditInsight.Infrastructure.csproj", "{04285164-98B6-4F01-952E-E6CECE75DFD4}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{78C49A33-3240-4A90-9559-D1914F1C217D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{78C49A33-3240-4A90-9559-D1914F1C217D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{78C49A33-3240-4A90-9559-D1914F1C217D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{78C49A33-3240-4A90-9559-D1914F1C217D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{75E21E70-FFBA-4617-9257-634CBB752EBD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{75E21E70-FFBA-4617-9257-634CBB752EBD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{75E21E70-FFBA-4617-9257-634CBB752EBD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{75E21E70-FFBA-4617-9257-634CBB752EBD}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AE9F213E-3621-4E9A-888F-77B9470674B7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AE9F213E-3621-4E9A-888F-77B9470674B7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AE9F213E-3621-4E9A-888F-77B9470674B7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AE9F213E-3621-4E9A-888F-77B9470674B7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{04285164-98B6-4F01-952E-E6CECE75DFD4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{04285164-98B6-4F01-952E-E6CECE75DFD4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{04285164-98B6-4F01-952E-E6CECE75DFD4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{04285164-98B6-4F01-952E-E6CECE75DFD4}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
