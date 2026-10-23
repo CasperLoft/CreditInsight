@@ -14,7 +14,6 @@
 
     <ItemGroup>
       <ProjectReference Include="..\CreditInsight.Application\CreditInsight.Application.csproj" />
-      <ProjectReference Include="..\CreditInsight.Domain\CreditInsight.Domain.csproj" />
       <ProjectReference Include="..\CreditInsight.Infrastructure\CreditInsight.Infrastructure.csproj" />
     </ItemGroup>
 
