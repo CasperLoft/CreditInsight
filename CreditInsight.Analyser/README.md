@@ -1,4 +1,4 @@
-# Data Analyser
+# CreditInsight.Analyser
 
 Java 25 / Maven. Independent of the .NET solution (`CreditInsight.sln`).
 
@@ -8,7 +8,7 @@ Java 25 / Maven. Independent of the .NET solution (`CreditInsight.sln`).
 
 ## Build
 ```
-cd data-analyser
+cd CreditInsight.Analyser
 mvn verify
 ```
 
