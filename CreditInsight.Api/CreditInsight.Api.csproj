@@ -5,15 +5,17 @@
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <RootNamespace>CreditInsight</RootNamespace>
+        <UserSecretsId>6bfef62d-166a-446e-9947-fad89d304b29</UserSecretsId>
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.5"/>
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.5" />
     </ItemGroup>
 
     <ItemGroup>
       <ProjectReference Include="..\CreditInsight.Application\CreditInsight.Application.csproj" />
       <ProjectReference Include="..\CreditInsight.Domain\CreditInsight.Domain.csproj" />
+      <ProjectReference Include="..\CreditInsight.Infrastructure\CreditInsight.Infrastructure.csproj" />
     </ItemGroup>
 
 </Project>

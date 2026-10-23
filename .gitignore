@@ -32,3 +32,9 @@ appsettings.Development.local.json
 # OS files
 .DS_Store
 Thumbs.db
+
+# Private keys and certificates - never commit
+*.pem
+*.key
+*.pfx
+*.p12

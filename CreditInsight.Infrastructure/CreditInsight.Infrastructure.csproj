@@ -7,8 +7,16 @@
     </PropertyGroup>
 
     <ItemGroup>
+      <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    </ItemGroup>
+
+    <ItemGroup>
       <ProjectReference Include="..\CreditInsight.Application\CreditInsight.Application.csproj" />
       <ProjectReference Include="..\CreditInsight.Domain\CreditInsight.Domain.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
     </ItemGroup>
 
 </Project>
