@@ -10,8 +10,11 @@ public sealed class CreditInsightDbContextFactory : IDesignTimeDbContextFactory<
 {
     public CreditInsightDbContext CreateDbContext(string[] args)
     {
+        var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__CreditInsight")
+            ?? "Server=localhost;Database=CreditInsight;Integrated Security=True;TrustServerCertificate=True";
+
         var options = new DbContextOptionsBuilder<CreditInsightDbContext>()
-            .UseSqlServer("Server=localhost;Database=CreditInsight;Integrated Security=True;TrustServerCertificate=True")
+            .UseSqlServer(DependencyInjection.ConfigureConnectionString(connectionString))
             .Options;
 
         return new CreditInsightDbContext(options);
