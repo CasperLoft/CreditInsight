@@ -12,9 +12,9 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CreditInsight.Tests", "Cred
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CreditInsight.AppHost", "CreditInsight.AppHost\CreditInsight.AppHost.csproj", "{97A44D9C-4E06-45EA-A97A-A72A5BE6479F}"
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "protos", "protos", "{BF5DE9A3-42F3-462E-8A4F-C0FF60FB9875}"
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "proto", "proto", "{BF5DE9A3-42F3-462E-8A4F-C0FF60FB9875}"
 	ProjectSection(SolutionItems) = preProject
-		protos\analysis.proto = protos\analysis.proto
+		proto\creditinsight\analysis\v1\analysis.proto = proto\creditinsight\analysis\v1\analysis.proto
 	EndProjectSection
 EndProject
 Global
