@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package creditinsight.analysis.v1;
+
+option csharp_namespace = "CreditInsight.Analysis.V1";
+option java_package = "com.creditinsight.analysis.v1";
+option java_multiple_files = true;
+
+// Implemented by CreditInsight.Analyser (Java), called by CreditInsight.Api (.NET).
+service AnalysisService {
+  rpc Analyse (AnalyseRequest) returns (AnalyseResponse);
+}
+
+message AnalyseRequest {
+  // The analysisId of the persisted AnalysisInput, as a UUID string.
+  string analysis_id = 1;
+  repeated Account accounts = 2;
+}
+
+message Account {
+  string account_id = 1;
+  // ISO 4217 code, e.g. "DKK".
+  string currency = 2;
+  repeated Transaction transactions = 3;
+}
+
+message Transaction {
+  string transaction_id = 1;
+  // ISO 8601 date, e.g. "2026-10-26".
+  string booking_date = 2;
+  // In minor units (øre/cents) to avoid floating-point rounding.
+  // Positive for money in (credit), negative for money out (debit).
+  int64 amount_minor = 3;
+  string description = 4;
+}
+
+message AnalyseResponse {
+  string analysis_id = 1;
+  // 0 (highest risk) to 100 (lowest risk).
+  int32 score = 2;
+  RiskLevel risk_level = 3;
+  // Monthly averages in minor units of the accounts' currency.
+  int64 average_monthly_income_minor = 4;
+  int64 average_monthly_expenses_minor = 5;
+  // Human-readable reasons behind the score.
+  repeated string reasons = 6;
+}
+
+enum RiskLevel {
+  RISK_LEVEL_UNSPECIFIED = 0;
+  RISK_LEVEL_LOW = 1;
+  RISK_LEVEL_MEDIUM = 2;
+  RISK_LEVEL_HIGH = 3;
+}
