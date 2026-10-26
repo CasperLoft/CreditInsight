@@ -10,6 +10,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CreditInsight.Infrastructur
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CreditInsight.Tests", "CreditInsight.Tests\CreditInsight.Tests.csproj", "{B42E50AB-3D47-412C-A319-3C35257043D5}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CreditInsight.AppHost", "CreditInsight.AppHost\CreditInsight.AppHost.csproj", "{97A44D9C-4E06-45EA-A97A-A72A5BE6479F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -36,5 +38,9 @@ Global
 		{B42E50AB-3D47-412C-A319-3C35257043D5}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B42E50AB-3D47-412C-A319-3C35257043D5}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B42E50AB-3D47-412C-A319-3C35257043D5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{97A44D9C-4E06-45EA-A97A-A72A5BE6479F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{97A44D9C-4E06-45EA-A97A-A72A5BE6479F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{97A44D9C-4E06-45EA-A97A-A72A5BE6479F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{97A44D9C-4E06-45EA-A97A-A72A5BE6479F}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

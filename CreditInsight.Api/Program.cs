@@ -1,6 +1,6 @@
-using System.Text.Json;
 using CreditInsight.Api.OpenBanking;
 using CreditInsight.Application.Abstractions;
+using CreditInsight.Application.OpenBanking;
 using CreditInsight.Infrastructure;
 using CreditInsight.Infrastructure.EnableBanking;
 using Microsoft.Extensions.Options;
@@ -11,6 +11,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<AuthorizationStateStore>();
+builder.Services.AddScoped<OpenBankingCallbackProcessor>();
 
 var app = builder.Build();
 
@@ -74,7 +75,7 @@ app.MapGet("/api/open-banking/callback", async (
     string? state,
     string? error,
     AuthorizationStateStore stateStore,
-    IEnableBankingApiClient enableBanking,
+    OpenBankingCallbackProcessor callbackProcessor,
     IOptions<EnableBankingOptions> options,
     ILogger<Program> logger,
     CancellationToken cancellationToken) =>
@@ -91,27 +92,12 @@ app.MapGet("/api/open-banking/callback", async (
 
     try
     {
-        var session = await enableBanking.CreateSessionAsync(code, cancellationToken);
-        var dateTo = DateOnly.FromDateTime(DateTime.UtcNow);
-        var dateFrom = dateTo.AddDays(-options.Value.TransactionLookbackDays);
-        var accounts = new List<object>();
+        var result = await callbackProcessor.CompleteAsync(
+            code,
+            options.Value.TransactionLookbackDays,
+            cancellationToken);
 
-        foreach (var accountId in GetAccountIds(session))
-        {
-            var pages = new List<JsonElement>();
-            string? continuationKey = null;
-            do
-            {
-                var page = await enableBanking.GetTransactionsAsync(
-                    accountId, dateFrom, dateTo, continuationKey, cancellationToken);
-                pages.Add(page);
-                continuationKey = GetContinuationKey(page);
-            } while (!string.IsNullOrWhiteSpace(continuationKey));
-
-            accounts.Add(new { accountId, transactionPages = pages });
-        }
-
-        return Results.Ok(new { session, accounts });
+        return Results.Ok(new { analysisId = result.AnalysisId, session = result.Session, accounts = result.Accounts });
     }
     catch (EnableBankingApiException exception)
     {
@@ -121,33 +107,5 @@ app.MapGet("/api/open-banking/callback", async (
 });
 
 app.Run();
-
-static IEnumerable<string> GetAccountIds(JsonElement session)
-{
-    if (!session.TryGetProperty("accounts", out var accounts) || accounts.ValueKind != JsonValueKind.Array)
-    {
-        yield break;
-    }
-
-    foreach (var account in accounts.EnumerateArray())
-    {
-        if (account.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(account.GetString()))
-        {
-            yield return account.GetString()!;
-        }
-        else if (account.ValueKind == JsonValueKind.Object &&
-                 account.TryGetProperty("uid", out var uid) &&
-                 uid.ValueKind == JsonValueKind.String &&
-                 !string.IsNullOrWhiteSpace(uid.GetString()))
-        {
-            yield return uid.GetString()!;
-        }
-    }
-}
-
-static string? GetContinuationKey(JsonElement page) =>
-    page.TryGetProperty("continuation_key", out var key) && key.ValueKind == JsonValueKind.String
-        ? key.GetString()
-        : null;
 
 public partial class Program;
