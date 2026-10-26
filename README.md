@@ -2,6 +2,9 @@
 
 .NET 10 API. Layers: `Domain` <- `Application` <- `Infrastructure`, hosted by `Api`.
 
+The transaction analysis service is a separate Java 25 / Spring Boot gRPC service in
+[`CreditInsight.Analyser`](CreditInsight.Analyser/README.md). Its build, test and run instructions are in that README.
+
 ## Prerequisites
 - .NET SDK 10 (pinned in `global.json`)
 - Docker Desktop (or another Aspire-supported OCI container runtime)

@@ -1,15 +1,44 @@
 # CreditInsight.Analyser
 
-Java 25 / Maven. Independent of the .NET solution (`CreditInsight.sln`).
+Java analysis service for CreditInsight. It will analyse normalised transaction data received from the
+.NET API over gRPC. It currently exposes only the standard gRPC health check. It is independent of the
+.NET solution (`CreditInsight.sln`).
+
+| | |
+|---|---|
+| Java | 25 |
+| Build | Maven, through the committed Maven Wrapper (`mvnw`, no global Maven install needed) |
+| Framework | Spring Boot 4.1 with its gRPC server starter (Netty) |
+| gRPC port | `9090` (`spring.grpc.server.port`) |
 
 ## Prerequisites
-- JDK 25
-- Maven 3.9+
+- JDK 25 on `PATH`, or `JAVA_HOME` pointing to it
 
-## Build
+## Build and test
 ```
 cd CreditInsight.Analyser
-mvn verify
+./mvnw verify          # Windows: mvnw.cmd verify
 ```
+
+## Run
+```
+./mvnw spring-boot:run
+```
+or run the packaged jar after `verify`:
+```
+java -jar target/creditinsight-analyser-0.1.0-SNAPSHOT.jar
+```
+
+Check that it is serving (requires [grpcurl](https://github.com/fullstorydev/grpcurl)):
+```
+grpcurl -plaintext localhost:9090 grpc.health.v1.Health/Check
+```
+Expected response: `{ "status": "SERVING" }`. Server reflection is enabled, so `grpcurl -plaintext localhost:9090 list`
+shows the exposed services.
+
+## Local configuration
+Override any setting with an environment variable, e.g. `SPRING_GRPC_SERVER_PORT=9091`. For a local settings
+file, create `src/main/resources/application-local.properties` (gitignored) and run with
+`--spring.profiles.active=local`.
 
 Package root: `com.creditinsight.analyser`.

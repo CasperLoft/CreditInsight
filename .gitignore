@@ -46,3 +46,4 @@ target/
 !**/.mvn/wrapper/maven-wrapper.jar
 dependency-reduced-pom.xml
 *.iml
+CreditInsight.Analyser/src/main/resources/application-local.*
