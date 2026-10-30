@@ -1,8 +1,17 @@
 # CreditInsight.Analyser
 
 Java analysis service for CreditInsight. It will analyse normalised transaction data received from the
-.NET API over gRPC. It currently exposes only the standard gRPC health check. It is independent of the
+.NET API over gRPC. It implements `TransactionAnalysisService` from the shared contract in
+`../proto/creditinsight/analysis/v1/analysis.proto`, plus the standard gRPC health check. It is independent of the
 .NET solution (`CreditInsight.sln`).
+
+Code in `com.creditinsight.analyser.analysis`:
+
+| | |
+|---|---|
+| `grpc/TransactionAnalysisGrpcService` | Transport only. Rejects a missing `analysis_id` with `INVALID_ARGUMENT` and delegates to `TransactionAnalyser`. |
+| `TransactionAnalyser` | Interface for the business logic (summary, status, rule flags). |
+| `PlaceholderTransactionAnalyser` | Stand-in that returns `ANALYSIS_STATUS_COMPLETED` with no summary or flags. Replace it with the real analysis. |
 
 | | |
 |---|---|
@@ -35,6 +44,16 @@ grpcurl -plaintext localhost:9090 grpc.health.v1.Health/Check
 ```
 Expected response: `{ "status": "SERVING" }`. Server reflection is enabled, so `grpcurl -plaintext localhost:9090 list`
 shows the exposed services.
+
+Call the analysis service:
+```
+grpcurl -plaintext -d '{"analysis_id":"3f2b8c1e-7a4d-4e9b-9c2a-1d5e6f7a8b9c","transactions":[{"transaction_id":"tx-1","amount_minor":"-1250050","currency":"DKK"}]}' localhost:9090 creditinsight.analysis.v1.TransactionAnalysisService/AnalyseTransactions
+```
+
+## Contract code generation
+`./mvnw verify` (or `./mvnw generate-sources`) generates the Java messages and gRPC stubs from `../proto` into
+`target/generated-sources/protobuf`, through `protobuf-maven-plugin`. Generated code is not committed; edit the
+`.proto` file and rebuild.
 
 ## Local configuration
 Override any setting with an environment variable, e.g. `SPRING_GRPC_SERVER_PORT=9091`. For a local settings
