@@ -42,3 +42,18 @@ file, create `src/main/resources/application-local.properties` (gitignored) and 
 `--spring.profiles.active=local`.
 
 Package root: `com.creditinsight.analyser`.
+
+## Transaction input parser
+
+`EnableBankingTransactionParser` accepts the complete JSON payload as a string. It walks
+`accounts` → `rawProviderResponsePages` → `transactions` in input order and produces shared
+analysis transactions. Each includes the account ID, optional `entry_reference`, zero-based
+page and transaction positions, decimal amount, currency, credit/debit indicator, optional
+booking, transaction and value dates, and remittance information. Other fields are ignored.
+Amounts and directions are preserved separately; the parser does not categorize transactions.
+
+The account ID and entry reference are the preferred source reference. If the entry reference
+is absent or blank, the account ID and positions identify the source only within the same,
+unchanged stored payload. Missing or null remittance information becomes an empty list;
+missing or null dates are absent. Malformed input and invalid required fields fail parsing
+without returning partial results. The original provider JSON remains stored by .NET.
