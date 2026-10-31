@@ -1,5 +1,7 @@
-package com.creditinsight.analyser.analysis;
+package com.creditinsight.analyser.analysis.rules;
 
+import com.creditinsight.analyser.analysis.AnalysisFlag;
+import com.creditinsight.analyser.analysis.Transaction;
 import java.util.List;
 
 /** Evaluates transactions and returns findings that need review. */
