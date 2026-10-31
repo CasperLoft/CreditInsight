@@ -1,4 +1,4 @@
-package com.creditinsight.analyser.analysis;
+package com.creditinsight.analyser.analysis.model;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

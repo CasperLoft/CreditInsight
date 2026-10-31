@@ -1,6 +1,6 @@
 package com.creditinsight.analyser.input;
 
-import com.creditinsight.analyser.analysis.Transaction;
+import com.creditinsight.analyser.analysis.model.Transaction;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.DeserializationFeature;

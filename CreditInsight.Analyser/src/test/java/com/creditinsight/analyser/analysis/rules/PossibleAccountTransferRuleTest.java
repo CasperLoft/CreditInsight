@@ -2,9 +2,9 @@ package com.creditinsight.analyser.analysis.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.creditinsight.analyser.analysis.AnalysisFlag;
-import com.creditinsight.analyser.analysis.Transaction;
-import com.creditinsight.analyser.analysis.TransactionReference;
+import com.creditinsight.analyser.analysis.model.AnalysisFlag;
+import com.creditinsight.analyser.analysis.model.Transaction;
+import com.creditinsight.analyser.analysis.model.TransactionReference;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;

@@ -3,7 +3,7 @@ package com.creditinsight.analyser.input;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.creditinsight.analyser.analysis.Transaction;
+import com.creditinsight.analyser.analysis.model.Transaction;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
