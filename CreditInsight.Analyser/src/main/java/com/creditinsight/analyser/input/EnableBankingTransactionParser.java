@@ -29,39 +29,39 @@ public final class EnableBankingTransactionParser {
             throw invalid("payload must be an object");
         }
         List<Transaction> result = new ArrayList<>();
-        for (JsonNode account : array(root, "accounts")) {
-            String accountId = requiredText(account, "accountId");
-            JsonNode pages = array(account, "rawProviderResponsePages");
+        for (JsonNode account : requireArray(root, "accounts")) {
+            String accountId = requireText(account, "accountId");
+            JsonNode pages = requireArray(account, "rawProviderResponsePages");
             for (int pageIndex = 0; pageIndex < pages.size(); pageIndex++) {
-                JsonNode transactions = array(pages.get(pageIndex), "transactions");
+                JsonNode transactions = requireArray(pages.get(pageIndex), "transactions");
                 for (int index = 0; index < transactions.size(); index++) {
-                    result.add(transaction(accountId, pageIndex, index, transactions.get(index)));
+                    result.add(parseTransaction(accountId, pageIndex, index, transactions.get(index)));
                 }
             }
         }
         return List.copyOf(result);
     }
 
-    private Transaction transaction(String accountId, int page, int index, JsonNode node) {
+    private Transaction parseTransaction(String accountId, int page, int index, JsonNode node) {
         JsonNode amountNode = node.path("transaction_amount");
-        String amountText = requiredText(amountNode, "amount");
+        String amountText = requireText(amountNode, "amount");
         BigDecimal amount;
         try {
             amount = new BigDecimal(amountText);
         } catch (NumberFormatException e) {
             throw invalid("transaction amount must be a decimal");
         }
-        String direction = requiredText(node, "credit_debit_indicator");
+        String direction = requireText(node, "credit_debit_indicator");
         if (!direction.equals("CRDT") && !direction.equals("DBIT")) {
             throw invalid("credit_debit_indicator must be CRDT or DBIT");
         }
-        return new Transaction(accountId, optionalText(node, "entry_reference"), page, index,
-                amount, requiredText(amountNode, "currency"), direction,
-                date(node, "booking_date"), date(node, "transaction_date"), date(node, "value_date"),
-                remittance(node));
+        return new Transaction(accountId, readOptionalText(node, "entry_reference"), page, index,
+                amount, requireText(amountNode, "currency"), direction,
+                parseOptionalDate(node, "booking_date"), parseOptionalDate(node, "transaction_date"), parseOptionalDate(node, "value_date"),
+                parseRemittanceInformation(node));
     }
 
-    private static JsonNode array(JsonNode parent, String name) {
+    private static JsonNode requireArray(JsonNode parent, String name) {
         JsonNode value = parent.path(name);
         if (!value.isArray()) {
             throw invalid(name + " must be an array");
@@ -69,7 +69,7 @@ public final class EnableBankingTransactionParser {
         return value;
     }
 
-    private static String requiredText(JsonNode parent, String name) {
+    private static String requireText(JsonNode parent, String name) {
         JsonNode value = parent.path(name);
         if (!value.isTextual() || value.textValue().isBlank()) {
             throw invalid(name + " must be a nonblank string");
@@ -77,15 +77,15 @@ public final class EnableBankingTransactionParser {
         return value.textValue();
     }
 
-    private static String optionalText(JsonNode parent, String name) {
+    private static String readOptionalText(JsonNode parent, String name) {
         JsonNode value = parent.path(name);
         if (value.isMissingNode() || value.isNull()) return null;
         if (!value.isTextual()) throw invalid(name + " must be a string");
         return value.textValue().isBlank() ? null : value.textValue();
     }
 
-    private static LocalDate date(JsonNode parent, String name) {
-        String value = optionalText(parent, name);
+    private static LocalDate parseOptionalDate(JsonNode parent, String name) {
+        String value = readOptionalText(parent, name);
         if (value == null) {
             if (parent.hasNonNull(name)) throw invalid(name + " must be a valid date");
             return null;
@@ -97,7 +97,7 @@ public final class EnableBankingTransactionParser {
         }
     }
 
-    private static List<String> remittance(JsonNode node) {
+    private static List<String> parseRemittanceInformation(JsonNode node) {
         JsonNode value = node.path("remittance_information");
         if (value.isMissingNode() || value.isNull()) return List.of();
         if (!value.isArray()) throw invalid("remittance_information must be an array of strings");
