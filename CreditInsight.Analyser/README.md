@@ -57,3 +57,14 @@ is absent or blank, the account ID and positions identify the source only within
 unchanged stored payload. Missing or null remittance information becomes an empty list;
 missing or null dates are absent. Malformed input and invalid required fields fail parsing
 without returning partial results. The original provider JSON remains stored by .NET.
+
+## Possible account transfer rule
+
+`PossibleAccountTransferRule` examines each transaction's remittance information for the literal
+indicator `overførsel, konto nr`, ignoring case. It returns one `POSSIBLE_ACCOUNT_TRANSFER` flag
+per matching transaction, with a reason and source reference. It does not include the full
+remittance text in the flag.
+
+This is a text-based review indicator, not proof of a transfer or that both accounts have the
+same owner. It may miss differently worded transfers or match descriptions that mention a transfer
+without representing one. Reference positions are meaningful only within the unchanged input.
