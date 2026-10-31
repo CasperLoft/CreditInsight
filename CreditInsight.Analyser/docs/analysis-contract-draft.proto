@@ -1,0 +1,40 @@
+// DISCUSSION DRAFT: proposed alternative to CRED-5, not an agreed or generated contract.
+// The API supplies the complete stored Enable Banking JSON payload; the analyser parses it.
+syntax = "proto3";
+
+package creditinsight.analysis.draft;
+
+service TransactionAnalysisService {
+  rpc AnalyseTransactions(AnalysisRequest) returns (AnalysisResult);
+}
+
+message AnalysisRequest {
+  // Identifies the stored input that contains the supplied JSON payload.
+  string analysis_id = 1;
+  // Complete payload including accounts and rawProviderResponsePages.
+  string enable_banking_json = 2;
+}
+
+message AnalysisResult {
+  // Associates the findings and fallback positions with the stored input.
+  string analysis_id = 1;
+  repeated AnalysisFlag flags = 2;
+}
+
+message AnalysisFlag {
+  // Stable rule code, for example POSSIBLE_ACCOUNT_TRANSFER.
+  string code = 1;
+  string explanation = 2;
+  // Explains the triggering indicator without copying the full transaction text.
+  string reason = 3;
+  repeated TransactionReference transactions = 4;
+}
+
+message TransactionReference {
+  string account_id = 1;
+  // Provider reference, when available.
+  optional string entry_reference = 2;
+  // Zero-based positions in the unchanged payload; also available as a fallback.
+  uint32 page_index = 3;
+  uint32 transaction_index = 4;
+}

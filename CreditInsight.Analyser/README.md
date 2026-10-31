@@ -43,6 +43,10 @@ file, create `src/main/resources/application-local.properties` (gitignored) and 
 
 Package root: `com.creditinsight.analyser`.
 
+`AnalysisCoordinator` connects the JSON parser to a supplied list of analysis rules and returns
+flags associated with the input's analysis ID. The gRPC integration is not yet connected; the
+proposed raw JSON handoff is documented in `docs/analysis-contract-draft.proto`.
+
 ## Transaction input parser
 
 `EnableBankingTransactionParser` accepts the complete JSON payload as a string. It walks
