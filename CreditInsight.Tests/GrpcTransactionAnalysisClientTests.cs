@@ -1,0 +1,166 @@
+using CreditInsight.Application.Abstractions;
+using CreditInsight.Application.Analysis;
+using CreditInsight.Infrastructure.Analysis;
+using Grpc.Core;
+using Microsoft.Extensions.Options;
+using Proto = CreditInsight.Analysis.V1;
+
+namespace CreditInsight.Tests;
+
+public sealed class GrpcTransactionAnalysisClientTests
+{
+    private static readonly Guid AnalysisId = Guid.Parse("3f2b8c1e-7a4d-4e9b-9c2a-1d5e6f7a8b9c");
+
+    [Fact]
+    public async Task Analyse_SendsContractRequestWithDeadline()
+    {
+        var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult { AnalysisId = AnalysisId.ToString() }));
+
+        await CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId,
+        [
+            new NormalisedTransaction("tx-1", "account-1", new DateOnly(2026, 10, 26), -1_250_050, "DKK", "Rent")
+        ]));
+
+        var request = Assert.IsType<Proto.AnalysisRequest>(invoker.Request);
+        Assert.Equal(AnalysisId.ToString(), request.AnalysisId);
+        var transaction = Assert.Single(request.Transactions);
+        Assert.Equal("tx-1", transaction.TransactionId);
+        Assert.Equal("account-1", transaction.AccountId);
+        Assert.Equal("2026-10-26", transaction.BookingDate);
+        Assert.Equal(-1_250_050, transaction.AmountMinor);
+        Assert.Equal("DKK", transaction.Currency);
+        Assert.Equal("Rent", transaction.Description);
+        Assert.NotNull(invoker.Options.Deadline);
+    }
+
+    [Fact]
+    public async Task Analyse_MapsResultWithSummaryAndFlags()
+    {
+        var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult
+        {
+            AnalysisId = AnalysisId.ToString(),
+            Status = Proto.AnalysisStatus.Completed,
+            Summary = new Proto.AnalysisSummary
+            {
+                TransactionCount = 2,
+                CurrencyTotals = { new Proto.CurrencyTotal { Currency = "DKK", TotalInMinor = 500, TotalOutMinor = 1_250_050 } }
+            },
+            Flags =
+            {
+                new Proto.AnalysisFlag
+                {
+                    RuleId = "TEST_RULE",
+                    Explanation = "Raised by the test.",
+                    Severity = Proto.FlagSeverity.High,
+                    TransactionIds = { "tx-1", "tx-2" }
+                }
+            }
+        }));
+
+        var result = await CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId, []));
+
+        Assert.Equal(AnalysisId, result.AnalysisId);
+        Assert.Equal(AnalysisStatus.Completed, result.Status);
+        Assert.Equal(2, result.Summary.TransactionCount);
+        Assert.Equal(new CurrencyTotal("DKK", 500, 1_250_050), Assert.Single(result.Summary.CurrencyTotals));
+        var flag = Assert.Single(result.Flags);
+        Assert.Equal("TEST_RULE", flag.RuleId);
+        Assert.Equal("Raised by the test.", flag.Explanation);
+        Assert.Equal(FlagSeverity.High, flag.Severity);
+        Assert.Equal(["tx-1", "tx-2"], flag.TransactionIds);
+    }
+
+    [Fact]
+    public async Task Analyse_MapsMissingSummaryAndUnknownEnumValues()
+    {
+        var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult
+        {
+            AnalysisId = AnalysisId.ToString(),
+            Status = (Proto.AnalysisStatus)99,
+            Flags = { new Proto.AnalysisFlag { RuleId = "TEST_RULE", Severity = (Proto.FlagSeverity)99 } }
+        }));
+
+        var result = await CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId, []));
+
+        Assert.Equal(AnalysisStatus.Unknown, result.Status);
+        Assert.Equal(0, result.Summary.TransactionCount);
+        Assert.Empty(result.Summary.CurrencyTotals);
+        Assert.Equal(FlagSeverity.Unknown, Assert.Single(result.Flags).Severity);
+    }
+
+    [Fact]
+    public async Task Analyse_RejectsInvalidAnalysisIdInResponse()
+    {
+        var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult { AnalysisId = "not-a-guid" }));
+
+        await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
+            CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId, [])));
+    }
+
+    [Fact]
+    public async Task Analyse_WrapsGrpcFailure()
+    {
+        var invoker = new StubCallInvoker(Task.FromException<Proto.AnalysisResult>(
+            new RpcException(new Status(StatusCode.Unavailable, "connection refused"))));
+
+        var exception = await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
+            CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId, [])));
+
+        Assert.Contains("Unavailable", exception.Message);
+        Assert.IsType<RpcException>(exception.InnerException);
+    }
+
+    [Fact]
+    public async Task Analyse_ReportsCallerCancellationAsCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        var invoker = new StubCallInvoker(Task.FromException<Proto.AnalysisResult>(
+            new RpcException(new Status(StatusCode.Cancelled, "cancelled"))));
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId, []), cancellation.Token));
+    }
+
+    private static GrpcTransactionAnalysisClient CreateClient(StubCallInvoker invoker) => new(
+        new Proto.TransactionAnalysisService.TransactionAnalysisServiceClient(invoker),
+        Options.Create(new AnalysisServiceOptions()),
+        TimeProvider.System);
+
+    /// <summary>Answers every unary call with a fixed response and records the request.</summary>
+    private sealed class StubCallInvoker(Task<Proto.AnalysisResult> response) : CallInvoker
+    {
+        public object? Request { get; private set; }
+
+        public CallOptions Options { get; private set; }
+
+        public override AsyncUnaryCall<TResponse> AsyncUnaryCall<TRequest, TResponse>(
+            Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request)
+        {
+            Request = request;
+            Options = options;
+            return new AsyncUnaryCall<TResponse>(
+                (Task<TResponse>)(object)response,
+                Task.FromResult(new Metadata()),
+                () => Status.DefaultSuccess,
+                () => [],
+                () => { });
+        }
+
+        public override TResponse BlockingUnaryCall<TRequest, TResponse>(
+            Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request) =>
+            throw new NotSupportedException();
+
+        public override AsyncServerStreamingCall<TResponse> AsyncServerStreamingCall<TRequest, TResponse>(
+            Method<TRequest, TResponse> method, string? host, CallOptions options, TRequest request) =>
+            throw new NotSupportedException();
+
+        public override AsyncClientStreamingCall<TRequest, TResponse> AsyncClientStreamingCall<TRequest, TResponse>(
+            Method<TRequest, TResponse> method, string? host, CallOptions options) =>
+            throw new NotSupportedException();
+
+        public override AsyncDuplexStreamingCall<TRequest, TResponse> AsyncDuplexStreamingCall<TRequest, TResponse>(
+            Method<TRequest, TResponse> method, string? host, CallOptions options) =>
+            throw new NotSupportedException();
+    }
+}
