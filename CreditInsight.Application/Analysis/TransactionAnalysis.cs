@@ -1,25 +1,5 @@
 namespace CreditInsight.Application.Analysis;
 
-/// <summary>
-/// The transactions of one analysis input, sent to the analysis service.
-/// </summary>
-public sealed record TransactionAnalysisRequest(
-    Guid AnalysisId,
-    IReadOnlyList<NormalisedTransaction> Transactions);
-
-/// <summary>
-/// A provider-neutral bank transaction. <see cref="TransactionId"/> is stable, so flags can point back to it.
-/// </summary>
-/// <param name="AmountMinor">In minor units; positive for money in, negative for money out.</param>
-/// <param name="Currency">ISO 4217 code, e.g. "DKK".</param>
-public sealed record NormalisedTransaction(
-    string TransactionId,
-    string AccountId,
-    DateOnly BookingDate,
-    long AmountMinor,
-    string Currency,
-    string Description);
-
 public sealed record TransactionAnalysisResult(
     Guid AnalysisId,
     AnalysisStatus Status,

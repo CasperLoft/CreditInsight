@@ -15,29 +15,29 @@ option java_package = "com.creditinsight.analysis.v1";
 option java_multiple_files = true;
 
 service TransactionAnalysisService {
-  // Synchronously analyses the supplied transactions and returns an explainable result.
+  // Synchronously analyses the supplied provider data and returns an explainable result.
   rpc AnalyseTransactions (AnalysisRequest) returns (AnalysisResult);
 }
 
+// The persisted analysis input, passed on unaltered. The Analyser parses the provider JSON itself.
 message AnalysisRequest {
   // The analysisId of the persisted analysis input, as a UUID string.
   string analysis_id = 1;
-  repeated Transaction transactions = 2;
+  // Selects how the Analyser parses the JSON, e.g. "Enable Banking".
+  string provider_name = 2;
+  // The provider's session response, exactly as received.
+  string provider_session_json = 3;
+  // Every transaction response page for every account, exactly as received.
+  repeated ProviderResponsePage provider_response_pages = 4;
 }
 
-// A provider-neutral, normalised bank transaction.
-message Transaction {
-  // Stable ID that links the transaction back to the raw stored provider JSON.
-  string transaction_id = 1;
-  string account_id = 2;
-  // ISO 8601 date, e.g. "2026-10-26".
-  string booking_date = 3;
-  // In minor units (øre/cents) to avoid floating-point rounding.
-  // Positive for money in (credit), negative for money out (debit).
-  int64 amount_minor = 4;
-  // ISO 4217 code, e.g. "DKK".
-  string currency = 5;
-  string description = 6;
+// One complete, paginated HTTP response from the provider for an account.
+// This is not an individual bank transaction.
+message ProviderResponsePage {
+  string account_id = 1;
+  // Zero-based position of the page within its account.
+  int32 page_order = 2;
+  string raw_json = 3;
 }
 
 message AnalysisResult {
@@ -56,7 +56,7 @@ enum AnalysisStatus {
 
 message AnalysisSummary {
   int32 transaction_count = 1;
-  // One entry per currency present in the request.
+  // One entry per currency present in the provider data.
   repeated CurrencyTotal currency_totals = 2;
 }
 
@@ -75,7 +75,7 @@ message AnalysisFlag {
   // Human-readable explanation of why the flag was raised.
   string explanation = 2;
   FlagSeverity severity = 3;
-  // IDs of the request transactions that caused the flag. At least one.
+  // IDs of the transactions that caused the flag, as identified in the provider JSON. At least one.
   repeated string transaction_ids = 4;
 }
 

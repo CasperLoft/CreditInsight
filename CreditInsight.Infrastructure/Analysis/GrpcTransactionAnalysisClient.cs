@@ -1,5 +1,6 @@
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
+using CreditInsight.Application.OpenBanking;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
 using Proto = CreditInsight.Analysis.V1;
@@ -16,14 +17,14 @@ public sealed class GrpcTransactionAnalysisClient(
     TimeProvider clock) : ITransactionAnalysisClient
 {
     public async Task<TransactionAnalysisResult> AnalyseAsync(
-        TransactionAnalysisRequest request,
+        AnalysisInput input,
         CancellationToken cancellationToken = default)
     {
         Proto.AnalysisResult response;
         try
         {
             response = await client.AnalyseTransactionsAsync(
-                AnalysisContractMapper.ToContract(request),
+                AnalysisContractMapper.ToContract(input),
                 deadline: clock.GetUtcNow().UtcDateTime.AddSeconds(options.Value.TimeoutSeconds),
                 cancellationToken: cancellationToken);
         }

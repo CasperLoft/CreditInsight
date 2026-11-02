@@ -28,6 +28,13 @@ class TransactionAnalysisGrpcService extends TransactionAnalysisServiceGrpc.Tran
                     Status.INVALID_ARGUMENT.withDescription("analysis_id is required").asRuntimeException());
             return;
         }
+        // The provider name decides how the raw JSON is parsed. Requests without pages are valid:
+        // a session without accounts is an analysis with insufficient data, not a malformed request.
+        if (request.getProviderName().isBlank()) {
+            responseObserver.onError(
+                    Status.INVALID_ARGUMENT.withDescription("provider_name is required").asRuntimeException());
+            return;
+        }
 
         responseObserver.onNext(analyser.analyse(request));
         responseObserver.onCompleted();

@@ -1,5 +1,6 @@
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
+using CreditInsight.Application.OpenBanking;
 using CreditInsight.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,10 +33,15 @@ public sealed class AnalyserSmokeTests
         var client = scope.ServiceProvider.GetRequiredService<ITransactionAnalysisClient>();
         var analysisId = Guid.NewGuid();
 
-        var result = await client.AnalyseAsync(new TransactionAnalysisRequest(analysisId,
-        [
-            new NormalisedTransaction("tx-1", "account-1", new DateOnly(2026, 10, 26), -1_250_050, "DKK", "Rent")
-        ]));
+        var retrievedAtUtc = DateTimeOffset.UtcNow;
+
+        var result = await client.AnalyseAsync(new AnalysisInput(
+            analysisId,
+            "Enable Banking",
+            "session-1",
+            """{"session_id":"session-1","accounts":["account-1"]}""",
+            retrievedAtUtc,
+            [new RawProviderResponsePage("account-1", 0, """{"transactions":[]}""", retrievedAtUtc)]));
 
         Assert.Equal(analysisId, result.AnalysisId);
         Assert.Equal(AnalysisStatus.Completed, result.Status);

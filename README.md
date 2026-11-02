@@ -73,8 +73,12 @@ proto/creditinsight/analysis/v1/analysis.proto   (package creditinsight.analysis
 | Generated code | `obj/`, namespace `CreditInsight.Analysis.V1` | `target/generated-sources/protobuf` |
 | Entry point | `ITransactionAnalysisClient` (Application) | `TransactionAnalysisGrpcService` |
 
-Generated code is not committed: edit the `.proto` file and rebuild both projects. The Protobuf types stay in
-`CreditInsight.Infrastructure`; `AnalysisContractMapper` converts them to the Application models.
+The API sends the persisted analysis input unaltered: the provider name, the raw session JSON and every raw
+transaction response page. The analyser owns parsing the provider JSON; the API does not normalise transactions.
+
+Generated code is not committed: edit the `.proto` file and rebuild both projects. When a message is removed, run
+`./mvnw clean verify`, because the Java build does not delete stale generated classes. The Protobuf types stay in
+`CreditInsight.Infrastructure`; `AnalysisContractMapper` converts between them and the Application models.
 
 The API reaches the analyser through the `AnalysisService` section of `appsettings.json`:
 

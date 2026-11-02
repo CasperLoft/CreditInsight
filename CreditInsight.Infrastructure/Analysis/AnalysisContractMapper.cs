@@ -1,6 +1,6 @@
-using System.Globalization;
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
+using CreditInsight.Application.OpenBanking;
 using Proto = CreditInsight.Analysis.V1;
 
 namespace CreditInsight.Infrastructure.Analysis;
@@ -11,19 +11,18 @@ namespace CreditInsight.Infrastructure.Analysis;
 /// </summary>
 internal static class AnalysisContractMapper
 {
-    public static Proto.AnalysisRequest ToContract(TransactionAnalysisRequest request) => new()
+    public static Proto.AnalysisRequest ToContract(AnalysisInput input) => new()
     {
-        AnalysisId = request.AnalysisId.ToString(),
-        Transactions =
+        AnalysisId = input.AnalysisId.ToString(),
+        ProviderName = input.ProviderName,
+        ProviderSessionJson = input.RawProviderSessionJson,
+        ProviderResponsePages =
         {
-            request.Transactions.Select(transaction => new Proto.Transaction
+            input.RawProviderResponsePages.Select(page => new Proto.ProviderResponsePage
             {
-                TransactionId = transaction.TransactionId,
-                AccountId = transaction.AccountId,
-                BookingDate = transaction.BookingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                AmountMinor = transaction.AmountMinor,
-                Currency = transaction.Currency,
-                Description = transaction.Description
+                AccountId = page.AccountId,
+                PageOrder = page.PageOrder,
+                RawJson = page.RawJson
             })
         }
     };

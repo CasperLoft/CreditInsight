@@ -1,5 +1,6 @@
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
+using CreditInsight.Application.OpenBanking;
 using CreditInsight.Infrastructure.Analysis;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
@@ -12,24 +13,39 @@ public sealed class GrpcTransactionAnalysisClientTests
     private static readonly Guid AnalysisId = Guid.Parse("3f2b8c1e-7a4d-4e9b-9c2a-1d5e6f7a8b9c");
 
     [Fact]
-    public async Task Analyse_SendsContractRequestWithDeadline()
+    public async Task Analyse_SendsRawProviderJsonWithDeadline()
     {
         var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult { AnalysisId = AnalysisId.ToString() }));
+        var retrievedAtUtc = new DateTimeOffset(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
 
-        await CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId,
-        [
-            new NormalisedTransaction("tx-1", "account-1", new DateOnly(2026, 10, 26), -1_250_050, "DKK", "Rent")
-        ]));
+        await CreateClient(invoker).AnalyseAsync(new AnalysisInput(
+            AnalysisId,
+            "Enable Banking",
+            "session-1",
+            """{"session_id":"session-1","accounts":["account-1"]}""",
+            retrievedAtUtc,
+            [
+                new RawProviderResponsePage("account-1", 0, """{"transactions":[],"continuation_key":"next"}""", retrievedAtUtc),
+                new RawProviderResponsePage("account-1", 1, """{"transactions":[]}""", retrievedAtUtc)
+            ]));
 
         var request = Assert.IsType<Proto.AnalysisRequest>(invoker.Request);
         Assert.Equal(AnalysisId.ToString(), request.AnalysisId);
-        var transaction = Assert.Single(request.Transactions);
-        Assert.Equal("tx-1", transaction.TransactionId);
-        Assert.Equal("account-1", transaction.AccountId);
-        Assert.Equal("2026-10-26", transaction.BookingDate);
-        Assert.Equal(-1_250_050, transaction.AmountMinor);
-        Assert.Equal("DKK", transaction.Currency);
-        Assert.Equal("Rent", transaction.Description);
+        Assert.Equal("Enable Banking", request.ProviderName);
+        Assert.Equal("""{"session_id":"session-1","accounts":["account-1"]}""", request.ProviderSessionJson);
+        Assert.Collection(request.ProviderResponsePages,
+            page =>
+            {
+                Assert.Equal("account-1", page.AccountId);
+                Assert.Equal(0, page.PageOrder);
+                Assert.Equal("""{"transactions":[],"continuation_key":"next"}""", page.RawJson);
+            },
+            page =>
+            {
+                Assert.Equal("account-1", page.AccountId);
+                Assert.Equal(1, page.PageOrder);
+                Assert.Equal("""{"transactions":[]}""", page.RawJson);
+            });
         Assert.NotNull(invoker.Options.Deadline);
     }
 
@@ -57,7 +73,7 @@ public sealed class GrpcTransactionAnalysisClientTests
             }
         }));
 
-        var result = await CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId, []));
+        var result = await CreateClient(invoker).AnalyseAsync(EmptyInput());
 
         Assert.Equal(AnalysisId, result.AnalysisId);
         Assert.Equal(AnalysisStatus.Completed, result.Status);
@@ -80,7 +96,7 @@ public sealed class GrpcTransactionAnalysisClientTests
             Flags = { new Proto.AnalysisFlag { RuleId = "TEST_RULE", Severity = (Proto.FlagSeverity)99 } }
         }));
 
-        var result = await CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId, []));
+        var result = await CreateClient(invoker).AnalyseAsync(EmptyInput());
 
         Assert.Equal(AnalysisStatus.Unknown, result.Status);
         Assert.Equal(0, result.Summary.TransactionCount);
@@ -94,7 +110,7 @@ public sealed class GrpcTransactionAnalysisClientTests
         var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult { AnalysisId = "not-a-guid" }));
 
         await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
-            CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId, [])));
+            CreateClient(invoker).AnalyseAsync(EmptyInput()));
     }
 
     [Fact]
@@ -104,7 +120,7 @@ public sealed class GrpcTransactionAnalysisClientTests
             new RpcException(new Status(StatusCode.Unavailable, "connection refused"))));
 
         var exception = await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
-            CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId, [])));
+            CreateClient(invoker).AnalyseAsync(EmptyInput()));
 
         Assert.Contains("Unavailable", exception.Message);
         Assert.IsType<RpcException>(exception.InnerException);
@@ -119,13 +135,16 @@ public sealed class GrpcTransactionAnalysisClientTests
             new RpcException(new Status(StatusCode.Cancelled, "cancelled"))));
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            CreateClient(invoker).AnalyseAsync(new TransactionAnalysisRequest(AnalysisId, []), cancellation.Token));
+            CreateClient(invoker).AnalyseAsync(EmptyInput(), cancellation.Token));
     }
 
     private static GrpcTransactionAnalysisClient CreateClient(StubCallInvoker invoker) => new(
         new Proto.TransactionAnalysisService.TransactionAnalysisServiceClient(invoker),
         Options.Create(new AnalysisServiceOptions()),
         TimeProvider.System);
+
+    private static AnalysisInput EmptyInput() =>
+        new(AnalysisId, "Enable Banking", null, "{}", DateTimeOffset.UnixEpoch, []);
 
     /// <summary>Answers every unary call with a fixed response and records the request.</summary>
     private sealed class StubCallInvoker(Task<Proto.AnalysisResult> response) : CallInvoker

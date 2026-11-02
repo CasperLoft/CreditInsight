@@ -6,7 +6,8 @@ import com.creditinsight.analysis.v1.AnalysisResult;
 /**
  * Business logic of the transaction analysis: summary, status and rule flags.
  *
- * <p>Transport-agnostic; the gRPC layer validates the request before calling it.
+ * <p>Receives the provider JSON unaltered and is responsible for parsing it, selected by
+ * {@code provider_name}. Transport-agnostic; the gRPC layer validates the request before calling it.
  */
 public interface TransactionAnalyser {
 

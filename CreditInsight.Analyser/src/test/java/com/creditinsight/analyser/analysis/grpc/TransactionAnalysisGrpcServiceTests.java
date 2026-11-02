@@ -13,7 +13,7 @@ import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisResult;
 import com.creditinsight.analysis.v1.AnalysisStatus;
 import com.creditinsight.analysis.v1.FlagSeverity;
-import com.creditinsight.analysis.v1.Transaction;
+import com.creditinsight.analysis.v1.ProviderResponsePage;
 import com.creditinsight.analysis.v1.TransactionAnalysisServiceGrpc;
 import com.creditinsight.analysis.v1.TransactionAnalysisServiceGrpc.TransactionAnalysisServiceBlockingStub;
 import io.grpc.ManagedChannel;
@@ -54,16 +54,7 @@ class TransactionAnalysisGrpcServiceTests {
 
     @Test
     void passesRequestToAnalyserAndReturnsItsResult() {
-        AnalysisRequest request = AnalysisRequest.newBuilder()
-                .setAnalysisId(ANALYSIS_ID)
-                .addTransactions(Transaction.newBuilder()
-                        .setTransactionId("tx-1")
-                        .setAccountId("account-1")
-                        .setBookingDate("2026-10-26")
-                        .setAmountMinor(-1_250_050)
-                        .setCurrency("DKK")
-                        .setDescription("Test transaction"))
-                .build();
+        AnalysisRequest request = validRequest();
         AnalysisResult expected = AnalysisResult.newBuilder()
                 .setAnalysisId(ANALYSIS_ID)
                 .setStatus(AnalysisStatus.ANALYSIS_STATUS_COMPLETED)
@@ -81,10 +72,43 @@ class TransactionAnalysisGrpcServiceTests {
     }
 
     @Test
+    void passesRequestWithoutPagesToAnalyser() {
+        AnalysisRequest request = validRequest().toBuilder().clearProviderResponsePages().build();
+        AnalysisResult expected = AnalysisResult.newBuilder()
+                .setAnalysisId(ANALYSIS_ID)
+                .setStatus(AnalysisStatus.ANALYSIS_STATUS_INSUFFICIENT_DATA)
+                .build();
+        given(analyser.analyse(request)).willReturn(expected);
+
+        assertThat(client.analyseTransactions(request)).isEqualTo(expected);
+    }
+
+    @Test
     void rejectsRequestWithoutAnalysisIdWithoutCallingAnalyser() {
-        assertThatThrownBy(() -> client.analyseTransactions(AnalysisRequest.getDefaultInstance()))
+        assertInvalidArgument(validRequest().toBuilder().clearAnalysisId().build());
+    }
+
+    @Test
+    void rejectsRequestWithoutProviderNameWithoutCallingAnalyser() {
+        assertInvalidArgument(validRequest().toBuilder().clearProviderName().build());
+    }
+
+    private void assertInvalidArgument(AnalysisRequest request) {
+        assertThatThrownBy(() -> client.analyseTransactions(request))
                 .isInstanceOfSatisfying(StatusRuntimeException.class,
                         e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
         then(analyser).should(never()).analyse(any());
+    }
+
+    private static AnalysisRequest validRequest() {
+        return AnalysisRequest.newBuilder()
+                .setAnalysisId(ANALYSIS_ID)
+                .setProviderName("Enable Banking")
+                .setProviderSessionJson("{\"session_id\":\"session-1\",\"accounts\":[\"account-1\"]}")
+                .addProviderResponsePages(ProviderResponsePage.newBuilder()
+                        .setAccountId("account-1")
+                        .setPageOrder(0)
+                        .setRawJson("{\"transactions\":[]}"))
+                .build();
     }
 }
