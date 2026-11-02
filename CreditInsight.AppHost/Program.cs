@@ -24,6 +24,7 @@ var api = builder.AddProject<Projects.CreditInsight_Api>("api")
 
 var migrations = api.AddEFMigrations("credit-insight-migrations")
     .WithMigrationsProject("../CreditInsight.Infrastructure/CreditInsight.Infrastructure.csproj")
+    .WaitFor(database)
     .RunDatabaseUpdateOnStart();
 
 api.WaitForCompletion(migrations);
