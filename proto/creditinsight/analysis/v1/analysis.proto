@@ -1,0 +1,87 @@
+// Contract between CreditInsight.Api (.NET, client) and CreditInsight.Analyser (Java, server).
+//
+// Versioning rules for creditinsight.analysis.v1:
+// - Changes are additive only: new fields, messages, enum values and RPCs.
+// - Never change the type or number of an existing field. When a field is removed,
+//   mark its number and name as `reserved` so neither can be reused.
+// - A breaking change goes in a new package and folder (proto/creditinsight/analysis/v2).
+// - Changes are reviewed by both the .NET and the Java owner.
+syntax = "proto3";
+
+package creditinsight.analysis.v1;
+
+option csharp_namespace = "CreditInsight.Analysis.V1";
+option java_package = "com.creditinsight.analysis.v1";
+option java_multiple_files = true;
+
+service TransactionAnalysisService {
+  // Synchronously analyses the supplied provider data and returns an explainable result.
+  rpc AnalyseTransactions (AnalysisRequest) returns (AnalysisResult);
+}
+
+// The persisted analysis input, passed on unaltered. The Analyser parses the provider JSON itself.
+message AnalysisRequest {
+  // The analysisId of the persisted analysis input, as a UUID string.
+  string analysis_id = 1;
+  // Selects how the Analyser parses the JSON, e.g. "Enable Banking".
+  string provider_name = 2;
+  // The provider's session response, exactly as received.
+  string provider_session_json = 3;
+  // Every transaction response page for every account, exactly as received.
+  repeated ProviderResponsePage provider_response_pages = 4;
+}
+
+// One complete, paginated HTTP response from the provider for an account.
+// This is not an individual bank transaction.
+message ProviderResponsePage {
+  string account_id = 1;
+  // Zero-based position of the page within its account.
+  int32 page_order = 2;
+  string raw_json = 3;
+}
+
+message AnalysisResult {
+  string analysis_id = 1;
+  AnalysisStatus status = 2;
+  AnalysisSummary summary = 3;
+  repeated AnalysisFlag flags = 4;
+}
+
+enum AnalysisStatus {
+  ANALYSIS_STATUS_UNSPECIFIED = 0;
+  ANALYSIS_STATUS_COMPLETED = 1;
+  // The request was valid, but contained too little data for a meaningful analysis.
+  ANALYSIS_STATUS_INSUFFICIENT_DATA = 2;
+}
+
+message AnalysisSummary {
+  int32 transaction_count = 1;
+  // One entry per currency present in the provider data.
+  repeated CurrencyTotal currency_totals = 2;
+}
+
+message CurrencyTotal {
+  string currency = 1;
+  // Sum of positive amounts, in minor units.
+  int64 total_in_minor = 2;
+  // Sum of negative amounts as a positive number, in minor units.
+  int64 total_out_minor = 3;
+}
+
+// A finding that explains itself and points to the transactions behind it.
+message AnalysisFlag {
+  // Stable identifier of the rule that raised the flag, e.g. "GAMBLING_SPEND".
+  string rule_id = 1;
+  // Human-readable explanation of why the flag was raised.
+  string explanation = 2;
+  FlagSeverity severity = 3;
+  // IDs of the transactions that caused the flag, as identified in the provider JSON. At least one.
+  repeated string transaction_ids = 4;
+}
+
+enum FlagSeverity {
+  FLAG_SEVERITY_UNSPECIFIED = 0;
+  FLAG_SEVERITY_LOW = 1;
+  FLAG_SEVERITY_MEDIUM = 2;
+  FLAG_SEVERITY_HIGH = 3;
+}

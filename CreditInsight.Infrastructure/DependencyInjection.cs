@@ -1,4 +1,6 @@
+using CreditInsight.Analysis.V1;
 using CreditInsight.Application.Abstractions;
+using CreditInsight.Infrastructure.Analysis;
 using CreditInsight.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
@@ -32,6 +34,19 @@ public static class DependencyInjection
             var options = serviceProvider.GetRequiredService<IOptions<EnableBankingOptions>>().Value;
             client.BaseAddress = new Uri(options.BaseUrl, UriKind.Absolute);
         });
+
+        services.AddOptions<AnalysisServiceOptions>()
+            .Bind(configuration.GetSection(AnalysisServiceOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddSingleton<IValidateOptions<AnalysisServiceOptions>, AnalysisServiceOptionsValidator>();
+        services.AddGrpcClient<TransactionAnalysisService.TransactionAnalysisServiceClient>((serviceProvider, client) =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<AnalysisServiceOptions>>().Value;
+            client.Address = new Uri(options.Address, UriKind.Absolute);
+        });
+        services.AddScoped<ITransactionAnalysisClient, GrpcTransactionAnalysisClient>();
 
         return services;
     }

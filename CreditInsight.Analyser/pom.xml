@@ -42,8 +42,17 @@
 
   <build>
     <plugins>
-      <!-- Protobuf code generation (io.github.ascopes:protobuf-maven-plugin) is added with the
-           analysis contract in CRED-5. -->
+      <!-- Generates Java messages and gRPC server stubs from the shared contract in ../proto.
+           Version, protoc and the gRPC plugin are managed by spring-boot-starter-parent. -->
+      <plugin>
+        <groupId>io.github.ascopes</groupId>
+        <artifactId>protobuf-maven-plugin</artifactId>
+        <configuration>
+          <sourceDirectories>
+            <sourceDirectory>${project.basedir}/../proto</sourceDirectory>
+          </sourceDirectories>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>

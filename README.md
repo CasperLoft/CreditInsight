@@ -58,6 +58,51 @@ The endpoint redirects to Enable Banking. After the user finishes or cancels con
 
 If the provider returns transaction data in multiple pages, the callback follows its continuation key and includes every raw provider response page in `rawProviderResponsePages`. A raw provider response page is one complete paginated HTTP response, not an individual bank transaction. The POC stores these JSON payloads without alteration and does not log them.
 
+## Analysis contract (.NET ↔ Java gRPC)
+
+The API requests transaction analysis from `CreditInsight.Analyser` over gRPC. Both sides generate their code from
+one shared contract that neither project owns:
+
+```
+proto/creditinsight/analysis/v1/analysis.proto   (package creditinsight.analysis.v1)
+```
+
+| | .NET (client) | Java (server) |
+|---|---|---|
+| Code generation | `Grpc.Tools` in `CreditInsight.Infrastructure`, on every `dotnet build` | `protobuf-maven-plugin`, on `./mvnw verify` |
+| Generated code | `obj/`, namespace `CreditInsight.Analysis.V1` | `target/generated-sources/protobuf` |
+| Entry point | `ITransactionAnalysisClient` (Application) | `TransactionAnalysisGrpcService` |
+
+The API sends the persisted analysis input unaltered: the provider name, the raw session JSON and every raw
+transaction response page. The analyser owns parsing the provider JSON; the API does not normalise transactions.
+
+Generated code is not committed: edit the `.proto` file and rebuild both projects. When a message is removed, run
+`./mvnw clean verify`, because the Java build does not delete stale generated classes. The Protobuf types stay in
+`CreditInsight.Infrastructure`; `AnalysisContractMapper` converts between them and the Application models.
+
+The API reaches the analyser through the `AnalysisService` section of `appsettings.json`:
+
+| Setting | Default | |
+|---|---|---|
+| `AnalysisService:Address` | `http://localhost:9090` | The analyser's gRPC port (`spring.grpc.server.port`) |
+| `AnalysisService:TimeoutSeconds` | `30` | Deadline for one analysis call (1–300) |
+
+### Changing the contract
+The versioning rules are at the top of `analysis.proto`. In short: changes within `v1` are additive only, removed
+field numbers and names are `reserved`, and a breaking change goes in a new `v2` package and folder. Every contract
+change is reviewed by both the .NET and the Java owner, and both projects must build and pass their tests before merge.
+
+### Smoke test (.NET → Java)
+`AnalyserSmokeTests` calls a running analyser through the API's real DI registration and checks the placeholder
+response. It is skipped unless `CREDITINSIGHT_ANALYSER_ADDRESS` is set:
+
+```
+cd CreditInsight.Analyser && ./mvnw spring-boot:run      # terminal 1
+CREDITINSIGHT_ANALYSER_ADDRESS=http://localhost:9090 dotnet test --filter AnalyserSmokeTests   # terminal 2
+```
+
+In PowerShell, set the variable with `$env:CREDITINSIGHT_ANALYSER_ADDRESS = "http://localhost:9090"` first.
+
 ## Working together
 - Branch from `main`, open a PR, the other developer reviews. Don't push to `main` directly.
 - Keep PRs small; rebase or merge `main` before opening.
