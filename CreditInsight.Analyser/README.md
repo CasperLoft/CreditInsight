@@ -1,7 +1,7 @@
 # CreditInsight.Analyser
 
 Java analysis service for CreditInsight. It receives the raw provider JSON (session and every transaction page)
-from the .NET API over gRPC, and will parse and analyse it. It implements `TransactionAnalysisService` from the shared contract in
+from the .NET API over gRPC and parses and analyses its transaction pages. It implements `TransactionAnalysisService` from the shared contract in
 `../proto/creditinsight/analysis/v1/analysis.proto`, plus the standard gRPC health check. It is independent of the
 .NET solution (`CreditInsight.sln`).
 
@@ -11,7 +11,7 @@ Code in `com.creditinsight.analyser.analysis`:
 |---|---|
 | `grpc/TransactionAnalysisGrpcService` | Transport only. Rejects a missing `analysis_id` or `provider_name` with `INVALID_ARGUMENT` and delegates to `TransactionAnalyser`. A request without pages is valid. |
 | `TransactionAnalyser` | Interface for the business logic: parsing the provider JSON, summary, status, rule flags. |
-| `PlaceholderTransactionAnalyser` | Stand-in that returns `ANALYSIS_STATUS_COMPLETED` with no summary or flags. Replace it with the real analysis. |
+| `GrpcTransactionAnalyser` | Maps provider pages to the coordinator and analysis results to the shared contract. |
 
 | | |
 |---|---|
@@ -66,13 +66,13 @@ file, create `src/main/resources/application-local.properties` (gitignored) and 
 Package root: `com.creditinsight.analyser`.
 
 `AnalysisCoordinator` connects the JSON parser to a supplied list of analysis rules and returns
-flags associated with the input's analysis ID. The gRPC integration is not yet connected; the
-proposed raw JSON handoff is documented in `docs/analysis-contract-draft.proto`.
+flags associated with the input's analysis ID. The gRPC result reports the transaction count and
+completed status; it does not calculate currency totals or assess data sufficiency.
 
 ## Transaction input parser
 
-`EnableBankingTransactionParser` accepts the complete JSON payload as a string. It walks
-`accounts` → `rawProviderResponsePages` → `transactions` in input order and produces shared
+`EnableBankingTransactionParser` accepts provider response pages with account IDs and page order.
+It parses each page's `transactions` in request order and produces shared
 analysis transactions. Each includes the account ID, optional `entry_reference`, zero-based
 page and transaction positions, decimal amount, currency, credit/debit indicator, optional
 booking, transaction and value dates, and remittance information. Other fields are ignored.

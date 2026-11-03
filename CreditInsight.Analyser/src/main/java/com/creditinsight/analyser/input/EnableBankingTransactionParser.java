@@ -15,19 +15,23 @@ import java.util.List;
 public final class EnableBankingTransactionParser {
     private final ObjectMapper mapper = new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
+    public List<Transaction> parse(List<ProviderPage> pages) {
+        List<Transaction> result = new ArrayList<>();
+        for (ProviderPage page : pages) {
+            if (page.accountId() == null || page.accountId().isBlank() || page.pageOrder() < 0) {
+                throw invalid("account ID and non-negative page order are required");
+            }
+            JsonNode root = readJson(page.rawJson());
+            JsonNode transactions = requireArray(root, "transactions");
+            for (int index = 0; index < transactions.size(); index++) {
+                result.add(parseTransaction(page.accountId(), page.pageOrder(), index, transactions.get(index)));
+            }
+        }
+        return List.copyOf(result);
+    }
+
     public List<Transaction> parse(String json) {
-        if (json == null) {
-            throw invalid("payload must be valid JSON");
-        }
-        final JsonNode root;
-        try {
-            root = mapper.readTree(json);
-        } catch (JsonProcessingException e) {
-            throw invalid("payload must be valid JSON");
-        }
-        if (root == null || !root.isObject()) {
-            throw invalid("payload must be an object");
-        }
+        JsonNode root = readJson(json);
         List<Transaction> result = new ArrayList<>();
         for (JsonNode account : requireArray(root, "accounts")) {
             String accountId = requireText(account, "accountId");
@@ -40,6 +44,22 @@ public final class EnableBankingTransactionParser {
             }
         }
         return List.copyOf(result);
+    }
+
+    private JsonNode readJson(String json) {
+        if (json == null) {
+            throw invalid("payload must be valid JSON");
+        }
+        final JsonNode root;
+        try {
+            root = mapper.readTree(json);
+        } catch (JsonProcessingException e) {
+            throw invalid("payload must be valid JSON");
+        }
+        if (root == null || !root.isObject()) {
+            throw invalid("payload must be an object");
+        }
+        return root;
     }
 
     private Transaction parseTransaction(String accountId, int page, int index, JsonNode node) {
