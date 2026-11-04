@@ -67,8 +67,18 @@ public sealed class GrpcTransactionAnalysisClientTests
                 {
                     RuleId = "TEST_RULE",
                     Explanation = "Raised by the test.",
+                    Reason = "Matched the test indicator.",
                     Severity = Proto.FlagSeverity.High,
-                    TransactionIds = { "tx-1", "tx-2" }
+                    TransactionIds = { "tx-1" },
+                    TransactionReferences =
+                    {
+                        new Proto.TransactionReference
+                        {
+                            AccountId = "account-1", EntryReference = "tx-1", PageOrder = 0, TransactionIndex = 2
+                        },
+                        // No entry reference: identified by account and positions only.
+                        new Proto.TransactionReference { AccountId = "account-1", PageOrder = 1, TransactionIndex = 0 }
+                    }
                 }
             }
         }));
@@ -82,8 +92,12 @@ public sealed class GrpcTransactionAnalysisClientTests
         var flag = Assert.Single(result.Flags);
         Assert.Equal("TEST_RULE", flag.RuleId);
         Assert.Equal("Raised by the test.", flag.Explanation);
+        Assert.Equal("Matched the test indicator.", flag.Reason);
         Assert.Equal(FlagSeverity.High, flag.Severity);
-        Assert.Equal(["tx-1", "tx-2"], flag.TransactionIds);
+        Assert.Equal(["tx-1"], flag.TransactionIds);
+        Assert.Equal(
+            [new TransactionReference("account-1", "tx-1", 0, 2), new TransactionReference("account-1", null, 1, 0)],
+            flag.TransactionReferences);
     }
 
     [Fact]
@@ -123,7 +137,36 @@ public sealed class GrpcTransactionAnalysisClientTests
             CreateClient(invoker).AnalyseAsync(EmptyInput()));
 
         Assert.Contains("Unavailable", exception.Message);
+        Assert.DoesNotContain("connection refused", exception.Message);
+        Assert.Equal(TransactionAnalysisFailure.Unavailable, exception.Failure);
         Assert.IsType<RpcException>(exception.InnerException);
+    }
+
+    [Theory]
+    [InlineData(StatusCode.Unavailable, TransactionAnalysisFailure.Unavailable)]
+    [InlineData(StatusCode.DeadlineExceeded, TransactionAnalysisFailure.TimedOut)]
+    [InlineData(StatusCode.InvalidArgument, TransactionAnalysisFailure.Rejected)]
+    [InlineData(StatusCode.Internal, TransactionAnalysisFailure.Failed)]
+    public async Task Analyse_ClassifiesGrpcFailure(StatusCode statusCode, TransactionAnalysisFailure expected)
+    {
+        var invoker = new StubCallInvoker(Task.FromException<Proto.AnalysisResult>(
+            new RpcException(new Status(statusCode, "detail"))));
+
+        var exception = await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
+            CreateClient(invoker).AnalyseAsync(EmptyInput()));
+
+        Assert.Equal(expected, exception.Failure);
+    }
+
+    [Fact]
+    public async Task Analyse_RejectsResultForDifferentAnalysisId()
+    {
+        var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult { AnalysisId = Guid.NewGuid().ToString() }));
+
+        var exception = await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
+            CreateClient(invoker).AnalyseAsync(EmptyInput()));
+
+        Assert.Equal(TransactionAnalysisFailure.InvalidResponse, exception.Failure);
     }
 
     [Fact]

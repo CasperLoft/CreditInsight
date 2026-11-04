@@ -1,3 +1,4 @@
+using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.OpenBanking;
 using CreditInsight.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
@@ -43,5 +44,28 @@ public sealed class SqlAnalysisInputRepositoryTests
             page => Assert.Equal(("account-a", 0, "{\"page\":1}"), (page.AccountId, page.PageOrder, page.RawJson)),
             page => Assert.Equal(("account-b", 0, "{\"page\":1}"), (page.AccountId, page.PageOrder, page.RawJson)),
             page => Assert.Equal(("account-b", 1, "{\"page\":2}"), (page.AccountId, page.PageOrder, page.RawJson)));
+    }
+
+    [Fact]
+    public async Task Store_WrapsDatabaseFailure()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<CreditInsightDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        var input = new AnalysisInput(Guid.NewGuid(), "Enable Banking", null, "{}", DateTimeOffset.UnixEpoch, []);
+        await using (var context = new CreditInsightDbContext(options))
+        {
+            await context.Database.EnsureCreatedAsync();
+            await new SqlAnalysisInputRepository(context).StoreAsync(input);
+        }
+
+        // A second context on the same database hits the primary key, as a real database failure would.
+        await using var secondContext = new CreditInsightDbContext(options);
+        var exception = await Assert.ThrowsAsync<AnalysisInputPersistenceException>(() =>
+            new SqlAnalysisInputRepository(secondContext).StoreAsync(input));
+
+        Assert.Equal("The analysis input could not be stored.", exception.Message);
     }
 }
