@@ -75,8 +75,17 @@ message AnalysisFlag {
   // Human-readable explanation of why the flag was raised.
   string explanation = 2;
   FlagSeverity severity = 3;
-  // IDs of the transactions that caused the flag, as identified in the provider JSON. At least one.
+  // Legacy provider entry references, when available. Use transaction_references for complete traceability.
   repeated string transaction_ids = 4;
+  string reason = 5;
+  repeated TransactionReference transaction_references = 6;
+}
+
+message TransactionReference {
+  string account_id = 1;
+  optional string entry_reference = 2;
+  int32 page_order = 3;
+  int32 transaction_index = 4;
 }
 
 enum FlagSeverity {

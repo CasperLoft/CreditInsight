@@ -1,7 +1,7 @@
 # CreditInsight.Analyser
 
 Java analysis service for CreditInsight. It receives the raw provider JSON (session and every transaction page)
-from the .NET API over gRPC, and will parse and analyse it. It implements `TransactionAnalysisService` from the shared contract in
+from the .NET API over gRPC and parses and analyses its transaction pages. It implements `TransactionAnalysisService` from the shared contract in
 `../proto/creditinsight/analysis/v1/analysis.proto`, plus the standard gRPC health check. It is independent of the
 .NET solution (`CreditInsight.sln`).
 
@@ -11,7 +11,7 @@ Code in `com.creditinsight.analyser.analysis`:
 |---|---|
 | `grpc/TransactionAnalysisGrpcService` | Transport only. Rejects a missing `analysis_id` or `provider_name` with `INVALID_ARGUMENT` and delegates to `TransactionAnalyser`. A request without pages is valid. |
 | `TransactionAnalyser` | Interface for the business logic: parsing the provider JSON, summary, status, rule flags. |
-| `PlaceholderTransactionAnalyser` | Stand-in that returns `ANALYSIS_STATUS_COMPLETED` with no summary or flags. Replace it with the real analysis. |
+| `GrpcTransactionAnalyser` | Maps provider pages to the coordinator and analysis results to the shared contract. |
 
 | | |
 |---|---|
@@ -64,3 +64,33 @@ file, create `src/main/resources/application-local.properties` (gitignored) and 
 `--spring.profiles.active=local`.
 
 Package root: `com.creditinsight.analyser`.
+
+`AnalysisCoordinator` connects the JSON parser to a supplied list of analysis rules and returns
+flags associated with the input's analysis ID. The gRPC result reports the transaction count and
+completed status; it does not calculate currency totals or assess data sufficiency.
+
+## Transaction input parser
+
+`EnableBankingTransactionParser` accepts provider response pages with account IDs and page order.
+It parses each page's `transactions` in request order and produces shared
+analysis transactions. Each includes the account ID, optional `entry_reference`, zero-based
+page and transaction positions, decimal amount, currency, credit/debit indicator, optional
+booking, transaction and value dates, and remittance information. Other fields are ignored.
+Amounts and directions are preserved separately; the parser does not categorize transactions.
+
+The account ID and entry reference are the preferred source reference. If the entry reference
+is absent or blank, the account ID and positions identify the source only within the same,
+unchanged stored payload. Missing or null remittance information becomes an empty list;
+missing or null dates are absent. Malformed input and invalid required fields fail parsing
+without returning partial results. The original provider JSON remains stored by .NET.
+
+## Possible account transfer rule
+
+`PossibleAccountTransferRule` examines each transaction's remittance information for the literal
+indicator `overførsel, konto nr`, ignoring case. It returns one `POSSIBLE_ACCOUNT_TRANSFER` flag
+per matching transaction, with a reason and source reference. It does not include the full
+remittance text in the flag.
+
+This is a text-based review indicator, not proof of a transfer or that both accounts have the
+same owner. It may miss differently worded transfers or match descriptions that mention a transfer
+without representing one. Reference positions are meaningful only within the unchanged input.
