@@ -22,7 +22,7 @@ public sealed class OpenBankingEndpointsTests
     private const string SecondPageJson = "{\"transactions\":[{\"id\":\"two\"}]}";
 
     [Fact]
-    public async Task Callback_StoresRawDataBeforeAnalysingAndReturnsResult()
+    public async Task Callback_StoresRawDataBeforeAnalysingAndStoresResultBeforeReturningIt()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -45,7 +45,8 @@ public sealed class OpenBankingEndpointsTests
             page => Assert.Equal(("account-1", 0, FirstPageJson), (page.AccountId, page.PageOrder, page.RawJson)),
             page => Assert.Equal(("account-1", 1, SecondPageJson), (page.AccountId, page.PageOrder, page.RawJson)));
         Assert.Same(stored, factory.Analyser.Received);
-        Assert.Equal(["store", "analyse"], factory.CallOrder);
+        Assert.Equal(["store", "analyse", "store-result"], factory.CallOrder);
+        Assert.Same(factory.Analyser.Returned, await factory.AnalysisResults.GetAsync(analysisId));
 
         Assert.Equal("Completed", body.GetProperty("status").GetString());
         Assert.Equal(2, body.GetProperty("summary").GetProperty("transactionCount").GetInt32());
@@ -121,6 +122,25 @@ public sealed class OpenBankingEndpointsTests
     }
 
     [Fact]
+    public async Task Callback_WhenResultStorageFails_ReturnsServiceUnavailableWithStoredInput()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        factory.AnalysisResults.Failure = new AnalysisResultPersistenceException(
+            "The analysis result could not be stored.", new Exception("Server=db-host;Password=secret"));
+
+        var (status, body, problem) = await CompleteAuthorizationAsync(factory);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.DoesNotContain("db-host", body);
+        // A result that was not stored is not returned.
+        Assert.False(problem.TryGetProperty("flags", out _));
+        var analysisId = Guid.Parse(problem.GetProperty("analysisId").GetString()!);
+        Assert.True(problem.GetProperty("inputStored").GetBoolean());
+        Assert.NotNull(await factory.AnalysisInputs.GetAsync(analysisId));
+        Assert.Equal(["store", "analyse"], factory.CallOrder);
+    }
+
+    [Fact]
     public async Task CallbackWithUnknownState_ReturnsBadRequest()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
@@ -147,11 +167,13 @@ public sealed class OpenBankingEndpointsTests
         public FakeEnableBankingClient Provider { get; } = new();
         public InMemoryAnalysisInputRepository AnalysisInputs { get; }
         public FakeTransactionAnalysisClient Analyser { get; }
+        public InMemoryAnalysisResultRepository AnalysisResults { get; }
 
         public OpenBankingWebApplicationFactory()
         {
             AnalysisInputs = new InMemoryAnalysisInputRepository(CallOrder);
             Analyser = new FakeTransactionAnalysisClient(CallOrder);
+            AnalysisResults = new InMemoryAnalysisResultRepository(CallOrder);
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -170,6 +192,8 @@ public sealed class OpenBankingEndpointsTests
                 services.AddSingleton<IAnalysisInputRepository>(AnalysisInputs);
                 services.RemoveAll<ITransactionAnalysisClient>();
                 services.AddSingleton<ITransactionAnalysisClient>(Analyser);
+                services.RemoveAll<IAnalysisResultRepository>();
+                services.AddSingleton<IAnalysisResultRepository>(AnalysisResults);
             });
         }
     }
@@ -196,9 +220,32 @@ public sealed class OpenBankingEndpointsTests
             Task.FromResult(_analysisInputs.GetValueOrDefault(analysisId));
     }
 
+    public sealed class InMemoryAnalysisResultRepository(List<string> callOrder) : IAnalysisResultRepository
+    {
+        private readonly Dictionary<Guid, TransactionAnalysisResult> _results = [];
+
+        public Exception? Failure { get; set; }
+
+        public Task StoreAsync(TransactionAnalysisResult result, DateTimeOffset analysedAtUtc, CancellationToken cancellationToken = default)
+        {
+            if (Failure is not null)
+            {
+                return Task.FromException(Failure);
+            }
+
+            _results.Add(result.AnalysisId, result);
+            callOrder.Add("store-result");
+            return Task.CompletedTask;
+        }
+
+        public Task<TransactionAnalysisResult?> GetAsync(Guid analysisId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_results.GetValueOrDefault(analysisId));
+    }
+
     public sealed class FakeTransactionAnalysisClient(List<string> callOrder) : ITransactionAnalysisClient
     {
         public AnalysisInput? Received { get; private set; }
+        public TransactionAnalysisResult? Returned { get; private set; }
         public TransactionAnalysisException? Failure { get; set; }
 
         public Task<TransactionAnalysisResult> AnalyseAsync(
@@ -212,7 +259,7 @@ public sealed class OpenBankingEndpointsTests
                 return Task.FromException<TransactionAnalysisResult>(Failure);
             }
 
-            return Task.FromResult(new TransactionAnalysisResult(
+            Returned = new TransactionAnalysisResult(
                 input.AnalysisId,
                 AnalysisStatus.Completed,
                 new AnalysisSummary(2, [new CurrencyTotal("DKK", 1_000, 250)]),
@@ -227,7 +274,8 @@ public sealed class OpenBankingEndpointsTests
                             new TransactionReference("account-1", "one", 0, 0),
                             new TransactionReference("account-1", null, 1, 0)
                         ])
-                ]));
+                ]);
+            return Task.FromResult(Returned);
         }
     }
 

@@ -6,8 +6,9 @@ namespace CreditInsight.Application.OpenBanking;
 
 /// <summary>
 /// Runs the proof-of-concept pipeline for one completed bank authorization: retrieve the provider data, store it
-/// unaltered, then send the stored input to the analysis service. The steps run in that order, so the raw data is
-/// always stored before analysis is requested, and every step shares one analysis ID.
+/// unaltered, send the stored input to the analysis service, then store the result. The steps run in that order,
+/// so the raw data is always stored before analysis is requested, a result is only returned once it is stored, and
+/// every step shares one analysis ID.
 /// </summary>
 /// <remarks>
 /// The pipeline is synchronous for the POC. Analysis takes the stored <see cref="AnalysisInput"/> as its only
@@ -16,12 +17,14 @@ namespace CreditInsight.Application.OpenBanking;
 public sealed class OpenBankingAnalysisOrchestrator(
     OpenBankingCallbackProcessor collector,
     ITransactionAnalysisClient analysisClient,
+    IAnalysisResultRepository analysisResults,
+    TimeProvider clock,
     ILogger<OpenBankingAnalysisOrchestrator> logger)
 {
     /// <exception cref="OpenBankingAnalysisException">
     /// A step failed. It carries the analysis ID and, as its inner exception, the
-    /// <see cref="EnableBankingApiException"/>, <see cref="AnalysisInputPersistenceException"/> or
-    /// <see cref="TransactionAnalysisException"/> that caused it.
+    /// <see cref="EnableBankingApiException"/>, <see cref="AnalysisInputPersistenceException"/>,
+    /// <see cref="TransactionAnalysisException"/> or <see cref="AnalysisResultPersistenceException"/> that caused it.
     /// </exception>
     public async Task<TransactionAnalysisResult> RunAsync(
         string authorizationCode,
@@ -59,8 +62,18 @@ public sealed class OpenBankingAnalysisOrchestrator(
             throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
         }
 
+        // Stored before it is returned, so a caller never sees a result that cannot be found again later.
+        try
+        {
+            await analysisResults.StoreAsync(result, clock.GetUtcNow(), cancellationToken);
+        }
+        catch (AnalysisResultPersistenceException exception)
+        {
+            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
+        }
+
         logger.LogInformation(
-            "Analysis {AnalysisId} finished with status {Status}, {TransactionCount} transactions and {FlagCount} flags.",
+            "Stored analysis result {AnalysisId} with status {Status}, {TransactionCount} transactions and {FlagCount} flags.",
             analysisId,
             result.Status,
             result.Summary.TransactionCount,

@@ -34,6 +34,9 @@ internal static class OpenBankingAnalysisProblem
                     TransactionAnalysisFailure.Rejected => "The analysis service could not analyse the bank data.",
                     _ => "The analysis service failed."
                 }),
+            AnalysisResultPersistenceException => LogAndDescribe(
+                logger, exception, "result database failure",
+                StatusCodes.Status503ServiceUnavailable, "Could not store the analysis result. Please try again."),
             _ => LogAndDescribe(
                 logger, exception, "unexpected failure",
                 StatusCodes.Status500InternalServerError, "The analysis could not be completed.")
