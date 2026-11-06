@@ -35,10 +35,29 @@ public sealed class GrpcTransactionAnalysisClient(
         }
         catch (RpcException exception)
         {
+            // The status detail is the analyser's own text and may quote the input, so only the code is reported.
             throw new TransactionAnalysisException(
-                $"The analysis service failed with status {exception.StatusCode}.", exception);
+                ToFailure(exception.StatusCode),
+                $"The analysis service failed with status {exception.StatusCode}.",
+                exception);
         }
 
-        return AnalysisContractMapper.FromContract(response);
+        var result = AnalysisContractMapper.FromContract(response);
+        if (result.AnalysisId != input.AnalysisId)
+        {
+            throw new TransactionAnalysisException(
+                TransactionAnalysisFailure.InvalidResponse,
+                "The analysis service returned a result for a different analysis ID.");
+        }
+
+        return result;
     }
+
+    private static TransactionAnalysisFailure ToFailure(StatusCode statusCode) => statusCode switch
+    {
+        StatusCode.Unavailable => TransactionAnalysisFailure.Unavailable,
+        StatusCode.DeadlineExceeded => TransactionAnalysisFailure.TimedOut,
+        StatusCode.InvalidArgument => TransactionAnalysisFailure.Rejected,
+        _ => TransactionAnalysisFailure.Failed
+    };
 }

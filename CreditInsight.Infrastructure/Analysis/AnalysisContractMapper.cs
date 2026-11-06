@@ -31,7 +31,9 @@ internal static class AnalysisContractMapper
     {
         if (!Guid.TryParse(result.AnalysisId, out var analysisId))
         {
-            throw new TransactionAnalysisException("The analysis service returned an invalid analysis ID.");
+            throw new TransactionAnalysisException(
+                TransactionAnalysisFailure.InvalidResponse,
+                "The analysis service returned an invalid analysis ID.");
         }
 
         return new TransactionAnalysisResult(
@@ -41,9 +43,18 @@ internal static class AnalysisContractMapper
             result.Flags.Select(flag => new AnalysisFlag(
                 flag.RuleId,
                 flag.Explanation,
+                flag.Reason,
                 FromContract(flag.Severity),
-                flag.TransactionIds.ToList())).ToList());
+                flag.TransactionIds.ToList(),
+                flag.TransactionReferences.Select(FromContract).ToList())).ToList());
     }
+
+    // entry_reference is proto3 `optional`, so an absent value stays null instead of becoming "".
+    private static TransactionReference FromContract(Proto.TransactionReference reference) => new(
+        reference.AccountId,
+        reference.HasEntryReference ? reference.EntryReference : null,
+        reference.PageOrder,
+        reference.TransactionIndex);
 
     // An unset message field arrives as null.
     private static AnalysisSummary FromContract(Proto.AnalysisSummary? summary) => summary is null

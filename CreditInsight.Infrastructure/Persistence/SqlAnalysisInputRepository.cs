@@ -1,5 +1,6 @@
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.OpenBanking;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace CreditInsight.Infrastructure.Persistence;
@@ -7,6 +8,19 @@ namespace CreditInsight.Infrastructure.Persistence;
 public sealed class SqlAnalysisInputRepository(CreditInsightDbContext dbContext) : IAnalysisInputRepository
 {
     public async Task StoreAsync(AnalysisInput analysisInput, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await StoreInTransactionAsync(analysisInput, cancellationToken);
+        }
+        // Database messages can contain server names and statement details, so callers get a generic message.
+        catch (Exception exception) when (exception is DbUpdateException or DbException)
+        {
+            throw new AnalysisInputPersistenceException("The analysis input could not be stored.", exception);
+        }
+    }
+
+    private async Task StoreInTransactionAsync(AnalysisInput analysisInput, CancellationToken cancellationToken)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 

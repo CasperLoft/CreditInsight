@@ -11,9 +11,17 @@ public sealed class OpenBankingCallbackProcessor(
     IAnalysisInputRepository analysisInputs,
     TimeProvider clock)
 {
-    private const string ProviderName = "Enable Banking";
+    public const string ProviderName = "Enable Banking";
 
-    public async Task<OpenBankingCallbackResult> CompleteAsync(
+    /// <summary>
+    /// Creates the provider session, fetches every transaction page of every authorized account, and stores them
+    /// unaltered under <paramref name="analysisId"/>.
+    /// </summary>
+    /// <returns>The stored input, exactly as persisted.</returns>
+    /// <exception cref="EnableBankingApiException">The provider rejected a request.</exception>
+    /// <exception cref="AnalysisInputPersistenceException">The input could not be stored.</exception>
+    public async Task<AnalysisInput> CollectAsync(
+        Guid analysisId,
         string authorizationCode,
         int transactionLookbackDays,
         CancellationToken cancellationToken = default)
@@ -22,12 +30,10 @@ public sealed class OpenBankingCallbackProcessor(
         var sessionRetrievedAtUtc = clock.GetUtcNow();
         var dateTo = DateOnly.FromDateTime(sessionRetrievedAtUtc.UtcDateTime);
         var dateFrom = dateTo.AddDays(-transactionLookbackDays);
-        var accounts = new List<OpenBankingAccountResult>();
         var rawProviderResponsePages = new List<RawProviderResponsePage>();
 
         foreach (var accountId in GetAccountIds(session))
         {
-            var pages = new List<JsonElement>();
             string? continuationKey = null;
             var pageOrder = 0;
             do
@@ -36,7 +42,6 @@ public sealed class OpenBankingCallbackProcessor(
                     accountId, dateFrom, dateTo, continuationKey, cancellationToken);
                 var retrievedAtUtc = clock.GetUtcNow();
 
-                pages.Add(page);
                 rawProviderResponsePages.Add(new RawProviderResponsePage(
                     accountId,
                     pageOrder++,
@@ -44,20 +49,18 @@ public sealed class OpenBankingCallbackProcessor(
                     retrievedAtUtc));
                 continuationKey = GetContinuationKey(page);
             } while (!string.IsNullOrWhiteSpace(continuationKey));
-
-            accounts.Add(new OpenBankingAccountResult(accountId, pages));
         }
 
-        var analysisId = Guid.NewGuid();
-        await analysisInputs.StoreAsync(new AnalysisInput(
+        var analysisInput = new AnalysisInput(
             analysisId,
             ProviderName,
             GetProviderSessionId(session),
             session.GetRawText(),
             sessionRetrievedAtUtc,
-            rawProviderResponsePages), cancellationToken);
+            rawProviderResponsePages);
+        await analysisInputs.StoreAsync(analysisInput, cancellationToken);
 
-        return new OpenBankingCallbackResult(analysisId, session, accounts);
+        return analysisInput;
     }
 
     private static IEnumerable<string> GetAccountIds(JsonElement session)
@@ -93,10 +96,3 @@ public sealed class OpenBankingCallbackProcessor(
             ? key.GetString()
             : null;
 }
-
-public sealed record OpenBankingCallbackResult(
-    Guid AnalysisId,
-    JsonElement Session,
-    IReadOnlyList<OpenBankingAccountResult> Accounts);
-
-public sealed record OpenBankingAccountResult(string AccountId, IReadOnlyList<JsonElement> RawProviderResponsePages);

@@ -1,0 +1,104 @@
+using CreditInsight.Application.Abstractions;
+using CreditInsight.Application.Analysis;
+using CreditInsight.Application.OpenBanking;
+using CreditInsight.Infrastructure.Persistence;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace CreditInsight.Tests;
+
+public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
+{
+    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+    private DbContextOptions<CreditInsightDbContext> _options = null!;
+
+    public async Task InitializeAsync()
+    {
+        await _connection.OpenAsync();
+        _options = new DbContextOptionsBuilder<CreditInsightDbContext>().UseSqlite(_connection).Options;
+        await using var context = new CreditInsightDbContext(_options);
+        await context.Database.EnsureCreatedAsync();
+    }
+
+    public Task DisposeAsync() => _connection.DisposeAsync().AsTask();
+
+    [Fact]
+    public async Task StoreAndGet_PreservesResultFlagsReferencesAndOrdering()
+    {
+        var analysisId = await StoreInputAsync();
+        var result = new TransactionAnalysisResult(
+            analysisId,
+            AnalysisStatus.Completed,
+            new AnalysisSummary(3, [new CurrencyTotal("NOK", 150_000, 4_250), new CurrencyTotal("DKK", 0, 100)]),
+            [
+                new AnalysisFlag("SECOND_RULE", "Explained.", "Because.", FlagSeverity.High, [], []),
+                new AnalysisFlag(
+                    "POSSIBLE_ACCOUNT_TRANSFER",
+                    "Possible transfer.",
+                    "Remittance matched.",
+                    FlagSeverity.Unknown,
+                    ["entry-2"],
+                    [
+                        new TransactionReference("account-b", "entry-2", 1, 4),
+                        new TransactionReference("account-a", null, 0, 0)
+                    ])
+            ]);
+
+        // Separate contexts, so the read comes from the database and not from tracked entities.
+        await using (var context = new CreditInsightDbContext(_options))
+        {
+            await new SqlAnalysisResultRepository(context).StoreAsync(result, DateTimeOffset.UnixEpoch);
+        }
+
+        await using var readContext = new CreditInsightDbContext(_options);
+        var stored = await new SqlAnalysisResultRepository(readContext).GetAsync(analysisId);
+
+        Assert.NotNull(stored);
+        Assert.Equal(result.AnalysisId, stored.AnalysisId);
+        Assert.Equal(result.Status, stored.Status);
+        Assert.Equal(result.Summary.TransactionCount, stored.Summary.TransactionCount);
+        Assert.Equal(result.Summary.CurrencyTotals, stored.Summary.CurrencyTotals);
+        Assert.Equal(result.Flags.Count, stored.Flags.Count);
+        for (var i = 0; i < result.Flags.Count; i++)
+        {
+            var expected = result.Flags[i];
+            var actual = stored.Flags[i];
+            Assert.Equal(
+                (expected.RuleId, expected.Explanation, expected.Reason, expected.Severity),
+                (actual.RuleId, actual.Explanation, actual.Reason, actual.Severity));
+            Assert.Equal(expected.TransactionIds, actual.TransactionIds);
+            Assert.Equal(expected.TransactionReferences, actual.TransactionReferences);
+        }
+    }
+
+    [Fact]
+    public async Task Get_ReturnsNullForUnknownAnalysis()
+    {
+        await using var context = new CreditInsightDbContext(_options);
+
+        Assert.Null(await new SqlAnalysisResultRepository(context).GetAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task Store_WrapsDatabaseFailure()
+    {
+        // No stored input, so the foreign key rejects the result, as a real database failure would.
+        var result = new TransactionAnalysisResult(
+            Guid.NewGuid(), AnalysisStatus.Completed, new AnalysisSummary(0, []), []);
+        await using var context = new CreditInsightDbContext(_options);
+
+        var exception = await Assert.ThrowsAsync<AnalysisResultPersistenceException>(() =>
+            new SqlAnalysisResultRepository(context).StoreAsync(result, DateTimeOffset.UnixEpoch));
+
+        Assert.Equal("The analysis result could not be stored.", exception.Message);
+    }
+
+    private async Task<Guid> StoreInputAsync()
+    {
+        var analysisId = Guid.NewGuid();
+        await using var context = new CreditInsightDbContext(_options);
+        await new SqlAnalysisInputRepository(context).StoreAsync(
+            new AnalysisInput(analysisId, "Enable Banking", null, "{}", DateTimeOffset.UnixEpoch, []));
+        return analysisId;
+    }
+}

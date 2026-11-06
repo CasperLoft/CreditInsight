@@ -8,11 +8,12 @@ The transaction analysis service is a separate Java 25 / Spring Boot gRPC servic
 ## Prerequisites
 - .NET SDK 10 (pinned in `global.json`)
 - Docker Desktop (or another Aspire-supported OCI container runtime)
+- JDK 25 for the analyser (the AppHost starts it through its Maven wrapper; see the [analyser README](CreditInsight.Analyser/README.md))
 
 ## Local setup
 Secrets are per developer and live in user-secrets, never in git. The Aspire AppHost starts
-the local Microsoft SQL Server container, applies local migrations, starts the API, and opens
-the Aspire dashboard.
+the local Microsoft SQL Server container, applies local migrations, starts the Java analyser on port 9090 and
+the API, and opens the Aspire dashboard. The API waits for both the database and the analyser.
 
 ```
 dotnet user-secrets set "Parameters:sql-password" "<a strong local SQL Server password>" --project CreditInsight.AppHost
@@ -21,8 +22,9 @@ dotnet user-secrets set "EnableBanking:PrivateKeyPath" "<absolute path to your .
 dotnet run --project CreditInsight.AppHost
 ```
 
-The AppHost provides `ConnectionStrings:CreditInsight` to the API. To run the API without
-Aspire, configure that connection string with user-secrets or an environment variable instead.
+The AppHost provides `ConnectionStrings:CreditInsight` and `AnalysisService:Address` to the API. To run the API
+without Aspire, configure that connection string with user-secrets or an environment variable instead, and start
+the analyser yourself (`cd CreditInsight.Analyser && ./mvnw spring-boot:run`).
 Do not commit either the SQL password or a real connection string.
 
 ### Reset local data
@@ -48,15 +50,73 @@ The app refuses to start if `EnableBanking:ApplicationId`, its HTTPS callback UR
 1. Register a **Sandbox** application in the Enable Banking control panel. Whitelist this exact callback URL:
    `https://localhost:7118/api/open-banking/callback`.
 2. Save the downloaded private `.pem` file outside this repository and configure its absolute path with User Secrets above.
-3. Run the HTTPS profile, then open this URL in a browser (replace the bank with an ASPSP name valid for the selected country):
+3. Start everything with `dotnet run --project CreditInsight.AppHost`, then open this URL in a browser (replace the
+   bank with an ASPSP name valid for the selected country):
 
    ```
    https://localhost:7118/api/open-banking/authorizations?country=DK&aspspName=Nordea
    ```
 
-The endpoint redirects to Enable Banking. After the user finishes or cancels consent, Enable Banking returns to the callback. On success, the callback creates a provider session, persists an immutable analysis input, and displays the untouched session and raw provider response JSON for every authorized account from the preceding 90 days. The response includes `analysisId`, the durable identifier reserved for a future analysis-service handoff.
+The endpoint redirects to Enable Banking. After the user finishes or cancels consent, Enable Banking returns to the
+callback, and `OpenBankingAnalysisOrchestrator` runs these steps, synchronously and in this order:
 
-If the provider returns transaction data in multiple pages, the callback follows its continuation key and includes every raw provider response page in `rawProviderResponsePages`. A raw provider response page is one complete paginated HTTP response, not an individual bank transaction. The POC stores these JSON payloads without alteration and does not log them.
+1. Creates the `analysisId` that identifies this run in logs, the database, the gRPC call and the response.
+2. Creates the provider session and fetches every transaction page of every authorized account from the preceding
+   90 days, following each continuation key. A raw provider response page is one complete paginated HTTP response,
+   not an individual bank transaction.
+3. Stores the session and every page unaltered as one analysis input, keyed by `analysisId`.
+4. Sends that stored input to the analyser over gRPC and returns its result.
+
+The response contains the analysis, not the raw provider data:
+
+```json
+{
+  "analysisId": "3f2b8c1e-…",
+  "status": "Completed",
+  "summary": { "transactionCount": 42, "currencyTotals": [] },
+  "flags": [{
+    "ruleId": "POSSIBLE_ACCOUNT_TRANSFER",
+    "explanation": "…",
+    "reason": "…",
+    "severity": "Unknown",
+    "transactionIds": ["ref-2"],
+    "transactionReferences": [
+      { "accountId": "…", "entryReference": "ref-2", "pageOrder": 0, "transactionIndex": 1 }
+    ]
+  }]
+}
+```
+
+`transactionReferences` point into the stored pages. When the provider gave a transaction no `entry_reference`, the
+reference has `"entryReference": null`, and the account, page and position identify it within the unchanged stored
+input. `transactionIds` lists only the entry references that exist. The analysis result is not stored: it is only
+in the response. The JSON payloads are never logged; logs carry the `analysisId`, counts and status codes.
+
+To confirm the stored input for a run, query the local database (for example from Rider, on `localhost,1433`):
+
+```sql
+SELECT a.AnalysisId, a.ProviderSessionId, p.AccountId, p.PageOrder, LEN(p.RawJson) AS RawJsonLength
+FROM AnalysisInputs a JOIN RawProviderResponsePages p ON p.AnalysisId = a.AnalysisId
+WHERE a.AnalysisId = '<analysisId from the response>'
+ORDER BY p.AccountId, p.PageOrder;
+```
+
+### Errors
+
+Errors are problem responses with `analysisId` and `inputStored`. They never contain provider bodies, database
+messages or the analyser's error text.
+
+| Failure | Status | `inputStored` |
+|---|---|---|
+| Unknown or expired `state`, or consent not completed | 400 | – |
+| Enable Banking rejected a request | 502 | `false` |
+| The input could not be stored | 503 | `false` |
+| The analyser is unreachable | 503 | `true` |
+| The analyser did not answer within `AnalysisService:TimeoutSeconds` | 504 | `true` |
+| The analyser rejected the input or failed | 502 | `true` |
+
+When `inputStored` is `true`, the raw data is in the database under `analysisId`, but nothing re-runs the analysis
+for it yet.
 
 ## Analysis contract (.NET ↔ Java gRPC)
 
@@ -93,8 +153,8 @@ field numbers and names are `reserved`, and a breaking change goes in a new `v2`
 change is reviewed by both the .NET and the Java owner, and both projects must build and pass their tests before merge.
 
 ### Smoke test (.NET → Java)
-`AnalyserSmokeTests` calls a running analyser through the API's real DI registration and checks the placeholder
-response. It is skipped unless `CREDITINSIGHT_ANALYSER_ADDRESS` is set:
+`AnalyserSmokeTests` calls a running analyser through the API's real DI registration with synthetic Enable Banking
+pages, and checks the `POSSIBLE_ACCOUNT_TRANSFER` flags, with and without an entry reference. It is skipped unless `CREDITINSIGHT_ANALYSER_ADDRESS` is set:
 
 ```
 cd CreditInsight.Analyser && ./mvnw spring-boot:run      # terminal 1

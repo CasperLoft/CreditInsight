@@ -7,6 +7,7 @@ namespace CreditInsight.Application.Abstractions;
 /// </summary>
 public interface IAnalysisInputRepository
 {
+    /// <exception cref="AnalysisInputPersistenceException">The input could not be stored.</exception>
     Task StoreAsync(AnalysisInput analysisInput, CancellationToken cancellationToken = default);
 
     Task<AnalysisInput?> GetAsync(Guid analysisId, CancellationToken cancellationToken = default);

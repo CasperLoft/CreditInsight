@@ -1,0 +1,97 @@
+using CreditInsight.Application.Abstractions;
+using CreditInsight.Application.Analysis;
+using Microsoft.Extensions.Logging;
+
+namespace CreditInsight.Application.OpenBanking;
+
+/// <summary>
+/// Runs the proof-of-concept pipeline for one completed bank authorization: retrieve the provider data, store it
+/// unaltered, send the stored input to the analysis service, then store the result. The steps run in that order,
+/// so the raw data is always stored before analysis is requested, a result is only returned once it is stored, and
+/// every step shares one analysis ID.
+/// </summary>
+/// <remarks>
+/// The pipeline is synchronous for the POC. Analysis takes the stored <see cref="AnalysisInput"/> as its only
+/// input, so it can move to a background worker later without changing retrieval or storage.
+/// </remarks>
+public sealed class OpenBankingAnalysisOrchestrator(
+    OpenBankingCallbackProcessor collector,
+    ITransactionAnalysisClient analysisClient,
+    IAnalysisResultRepository analysisResults,
+    TimeProvider clock,
+    ILogger<OpenBankingAnalysisOrchestrator> logger)
+{
+    /// <exception cref="OpenBankingAnalysisException">
+    /// A step failed. It carries the analysis ID and, as its inner exception, the
+    /// <see cref="EnableBankingApiException"/>, <see cref="AnalysisInputPersistenceException"/>,
+    /// <see cref="TransactionAnalysisException"/> or <see cref="AnalysisResultPersistenceException"/> that caused it.
+    /// </exception>
+    public async Task<TransactionAnalysisResult> RunAsync(
+        string authorizationCode,
+        int transactionLookbackDays,
+        CancellationToken cancellationToken = default)
+    {
+        // Created first so every log line and error response of this run can be correlated, even when it
+        // fails before anything is stored.
+        var analysisId = Guid.NewGuid();
+        using var _ = logger.BeginScope(new Dictionary<string, object> { ["AnalysisId"] = analysisId });
+
+        AnalysisInput input;
+        try
+        {
+            input = await collector.CollectAsync(analysisId, authorizationCode, transactionLookbackDays, cancellationToken);
+        }
+        catch (Exception exception) when (exception is EnableBankingApiException or AnalysisInputPersistenceException)
+        {
+            throw new OpenBankingAnalysisException(analysisId, inputStored: false, exception);
+        }
+
+        logger.LogInformation(
+            "Stored analysis input {AnalysisId} with {AccountCount} accounts and {PageCount} provider response pages.",
+            analysisId,
+            input.RawProviderResponsePages.Select(page => page.AccountId).Distinct().Count(),
+            input.RawProviderResponsePages.Count);
+
+        TransactionAnalysisResult result;
+        try
+        {
+            result = await analysisClient.AnalyseAsync(input, cancellationToken);
+        }
+        catch (TransactionAnalysisException exception)
+        {
+            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
+        }
+
+        // Stored before it is returned, so a caller never sees a result that cannot be found again later.
+        try
+        {
+            await analysisResults.StoreAsync(result, clock.GetUtcNow(), cancellationToken);
+        }
+        catch (AnalysisResultPersistenceException exception)
+        {
+            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
+        }
+
+        logger.LogInformation(
+            "Stored analysis result {AnalysisId} with status {Status}, {TransactionCount} transactions and {FlagCount} flags.",
+            analysisId,
+            result.Status,
+            result.Summary.TransactionCount,
+            result.Flags.Count);
+
+        return result;
+    }
+}
+
+/// <summary>
+/// A step of the open-banking analysis pipeline failed. <see cref="Exception.InnerException"/> identifies the step.
+/// </summary>
+public sealed class OpenBankingAnalysisException(Guid analysisId, bool inputStored, Exception innerException)
+    : Exception("The open-banking analysis pipeline failed.", innerException)
+{
+    public Guid AnalysisId { get; } = analysisId;
+
+    /// <summary>True when the raw provider data was stored before the failure, so it can be found by
+    /// <see cref="AnalysisId"/>.</summary>
+    public bool InputStored { get; } = inputStored;
+}

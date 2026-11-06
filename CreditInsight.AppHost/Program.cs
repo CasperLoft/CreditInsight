@@ -16,11 +16,27 @@ var database = builder.AddSqlServer("sql", sqlPassword)
     .WithLifetime(ContainerLifetime.Persistent)
     .AddDatabase("CreditInsight");
 
+// The Java analyser runs through its Maven wrapper, so a JDK 25 must be installed (see CreditInsight.Analyser/README.md).
+// The endpoint is not proxied: the analyser listens on 9090 itself and serves gRPC over cleartext HTTP/2.
+// The command must be an absolute path: Aspire looks a bare name up on PATH, not in the working directory.
+const int analyserPort = 9090;
+var analyserDirectory = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "CreditInsight.Analyser"));
+var analyser = builder.AddExecutable(
+        "analyser",
+        Path.Combine(analyserDirectory, OperatingSystem.IsWindows() ? "mvnw.cmd" : "mvnw"),
+        analyserDirectory,
+        "-q",
+        "spring-boot:run")
+    .WithHttpEndpoint(port: analyserPort, targetPort: analyserPort, name: "grpc", isProxied: false)
+    .WithEnvironment("SPRING_GRPC_SERVER_PORT", analyserPort.ToString());
+
 var api = builder.AddProject<Projects.CreditInsight_Api>("api")
     // Enable Banking redirects to this registered, local HTTPS callback URL.
     .WithHttpsEndpoint(port: 7118)
     .WithReference(database)
-    .WaitFor(database);
+    .WithEnvironment("AnalysisService__Address", analyser.GetEndpoint("grpc"))
+    .WaitFor(database)
+    .WaitFor(analyser);
 
 var migrations = api.AddEFMigrations("credit-insight-migrations")
     .WithMigrationsProject("../CreditInsight.Infrastructure/CreditInsight.Infrastructure.csproj")

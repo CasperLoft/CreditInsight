@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using CreditInsight.Api.OpenBanking;
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.OpenBanking;
@@ -12,6 +13,10 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<AuthorizationStateStore>();
 builder.Services.AddScoped<OpenBankingCallbackProcessor>();
+builder.Services.AddScoped<OpenBankingAnalysisOrchestrator>();
+// Analysis statuses and severities are part of the POC response; names read better than numbers.
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 var app = builder.Build();
 
@@ -75,7 +80,7 @@ app.MapGet("/api/open-banking/callback", async (
     string? state,
     string? error,
     AuthorizationStateStore stateStore,
-    OpenBankingCallbackProcessor callbackProcessor,
+    OpenBankingAnalysisOrchestrator orchestrator,
     IOptions<EnableBankingOptions> options,
     ILogger<Program> logger,
     CancellationToken cancellationToken) =>
@@ -92,17 +97,11 @@ app.MapGet("/api/open-banking/callback", async (
 
     try
     {
-        var result = await callbackProcessor.CompleteAsync(
-            code,
-            options.Value.TransactionLookbackDays,
-            cancellationToken);
-
-        return Results.Ok(new { analysisId = result.AnalysisId, session = result.Session, accounts = result.Accounts });
+        return Results.Ok(await orchestrator.RunAsync(code, options.Value.TransactionLookbackDays, cancellationToken));
     }
-    catch (EnableBankingApiException exception)
+    catch (OpenBankingAnalysisException exception)
     {
-        logger.LogWarning("Enable Banking callback processing failed with status {StatusCode}.", (int)exception.StatusCode);
-        return Results.Problem("Could not retrieve bank account information.", statusCode: StatusCodes.Status502BadGateway);
+        return OpenBankingAnalysisProblem.From(exception, logger);
     }
 });
 

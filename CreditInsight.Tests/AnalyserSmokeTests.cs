@@ -15,7 +15,7 @@ namespace CreditInsight.Tests;
 public sealed class AnalyserSmokeTests
 {
     [AnalyserSmokeFact]
-    public async Task Analyse_ReturnsPlaceholderResultFromRunningAnalyser()
+    public async Task Analyse_ReturnsExplainableFlagFromRunningAnalyser()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -32,19 +32,48 @@ public sealed class AnalyserSmokeTests
         await using var scope = services.CreateAsyncScope();
         var client = scope.ServiceProvider.GetRequiredService<ITransactionAnalysisClient>();
         var analysisId = Guid.NewGuid();
-
         var retrievedAtUtc = DateTimeOffset.UtcNow;
 
+        // Synthetic Enable Banking pages: the second transaction of each page matches the account-transfer rule,
+        // once with and once without a provider entry reference.
         var result = await client.AnalyseAsync(new AnalysisInput(
             analysisId,
             "Enable Banking",
             "session-1",
             """{"session_id":"session-1","accounts":["account-1"]}""",
             retrievedAtUtc,
-            [new RawProviderResponsePage("account-1", 0, """{"transactions":[]}""", retrievedAtUtc)]));
+            [
+                new RawProviderResponsePage("account-1", 0, """
+                    {"transactions":[
+                      {"entry_reference":"ref-1","transaction_amount":{"amount":"10.00","currency":"DKK"},"credit_debit_indicator":"DBIT","remittance_information":["Groceries"]},
+                      {"entry_reference":"ref-2","transaction_amount":{"amount":"500.00","currency":"DKK"},"credit_debit_indicator":"DBIT","remittance_information":["Overførsel, konto nr. 12345678"]}
+                    ],"continuation_key":"next"}
+                    """, retrievedAtUtc),
+                new RawProviderResponsePage("account-1", 1, """
+                    {"transactions":[
+                      {"transaction_amount":{"amount":"1.00","currency":"DKK"},"credit_debit_indicator":"CRDT"},
+                      {"transaction_amount":{"amount":"75.00","currency":"DKK"},"credit_debit_indicator":"DBIT","remittance_information":["overførsel, konto nr. 87654321"]}
+                    ]}
+                    """, retrievedAtUtc)
+            ]));
 
         Assert.Equal(analysisId, result.AnalysisId);
         Assert.Equal(AnalysisStatus.Completed, result.Status);
+        Assert.Equal(4, result.Summary.TransactionCount);
+        Assert.Collection(result.Flags,
+            flag =>
+            {
+                Assert.Equal("POSSIBLE_ACCOUNT_TRANSFER", flag.RuleId);
+                Assert.False(string.IsNullOrWhiteSpace(flag.Explanation));
+                Assert.False(string.IsNullOrWhiteSpace(flag.Reason));
+                Assert.Equal(["ref-2"], flag.TransactionIds);
+                Assert.Equal([new TransactionReference("account-1", "ref-2", 0, 1)], flag.TransactionReferences);
+            },
+            flag =>
+            {
+                Assert.Empty(flag.TransactionIds);
+                Assert.Equal([new TransactionReference("account-1", null, 1, 1)], flag.TransactionReferences);
+            });
     }
 }
 
