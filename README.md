@@ -104,8 +104,9 @@ The app refuses to start if `EnableBanking:ApplicationId`, its HTTPS callback UR
 1. Register a **Sandbox** application in the Enable Banking control panel. Whitelist this exact callback URL:
    `https://localhost:7118/api/open-banking/callback`.
 2. Save the downloaded private `.pem` file outside this repository and configure its absolute path with User Secrets above.
-3. Start everything with `dotnet run --project CreditInsight.AppHost`, then open this URL in a browser (replace the
-   bank with an ASPSP name valid for the selected country):
+3. Start everything with `dotnet run --project CreditInsight.AppHost`, then select **Start sandbox flow (DK, Nordea)**
+   on the API resource in the Aspire dashboard. Alternatively, open this URL in a browser (replace the bank with an
+   ASPSP name valid for the selected country):
 
    ```
    https://localhost:7118/api/open-banking/authorizations?country=DK&aspspName=Nordea
