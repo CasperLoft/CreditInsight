@@ -10,4 +10,9 @@ Accept: application/json
 GET {{CreditInsight_HostAddress}}/dev/analyses/{{AnalysisId}}/raw/session
 Accept: application/json
 
+### One transaction page, exactly as Enable Banking returned it. Copy accountId from the index; pageOrder starts at 0.
+@AccountId = 00000000-0000-0000-0000-000000000000
+GET {{CreditInsight_HostAddress}}/dev/analyses/{{AnalysisId}}/raw/accounts/{{AccountId}}/pages/0
+Accept: application/json
+
 ###

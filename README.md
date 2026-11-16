@@ -31,10 +31,21 @@ Do not commit either the SQL password or a real connection string.
 
 ### Read stored raw data
 
-In Development, `GET /dev/analyses/{analysisId}/raw` lists the Enable Banking responses stored for an analysis, with
-a link to each one (the session and every transaction page), served exactly as Enable Banking returned them. Each
-analysis row keeps the SHA-256 of its blob, and every read checks it: a blob changed in storage is refused rather
-than served. These endpoints are not mapped outside Development, because the API has no authentication yet.
+In Development the API serves the Enable Banking responses stored for an analysis, so they can be read without a
+blob storage browser:
+
+| Request | Returns |
+|---|---|
+| `GET /dev/analyses/{analysisId}/raw` | Metadata and a link to the session response and every transaction page, grouped by account in retrieval order |
+| `GET /dev/analyses/{analysisId}/raw/session` | The session response |
+| `GET /dev/analyses/{analysisId}/raw/accounts/{accountId}/pages/{pageOrder}` | One transaction page; `accountId` is the Enable Banking account UID (URL-escaped), `pageOrder` starts at 0 |
+
+Responses are served byte for byte as Enable Banking returned them. Each analysis row keeps the SHA-256 of its blob,
+and every read checks it: a blob changed in storage gets a 500 problem response instead of its content. An unknown
+analysis or page gets 404. Example requests are in `CreditInsight.Api/CreditInsight.http`, and the endpoints are in
+the OpenAPI document at `/openapi/v1.json`.
+
+These endpoints are not mapped outside Development, because the API has no authentication yet.
 
 ### Reset local data
 

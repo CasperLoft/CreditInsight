@@ -117,6 +117,33 @@ public sealed class RawDataEndpointsTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Fact]
+    public async Task OpenApiDocument_DescribesEveryRawDataEndpoint()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        using var document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        var paths = document.RootElement.GetProperty("paths");
+
+        foreach (var path in new[]
+                 {
+                     "/dev/analyses/{analysisId}/raw",
+                     "/dev/analyses/{analysisId}/raw/session",
+                     "/dev/analyses/{analysisId}/raw/accounts/{accountId}/pages/{pageOrder}"
+                 })
+        {
+            Assert.True(paths.TryGetProperty(path, out var item), $"OpenAPI document has no {path}");
+            var get = item.GetProperty("get");
+            Assert.False(string.IsNullOrWhiteSpace(get.GetProperty("summary").GetString()));
+            Assert.False(string.IsNullOrWhiteSpace(get.GetProperty("description").GetString()));
+            var responses = get.GetProperty("responses");
+            Assert.True(responses.TryGetProperty("200", out _));
+            Assert.True(responses.TryGetProperty("404", out _));
+            Assert.True(responses.TryGetProperty("500", out _));
+        }
+    }
+
     private static async Task<AnalysisInput> StoreAsync(OpenBankingWebApplicationFactory factory)
     {
         var input = new AnalysisInput(

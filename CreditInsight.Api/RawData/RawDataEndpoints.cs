@@ -19,16 +19,35 @@ internal static class RawDataEndpoints
 
     public static void MapRawDataEndpoints(this IEndpointRouteBuilder app)
     {
+        // Every endpoint reads through the repository, so each can answer 404 (unknown analysis) or 500 (raw data
+        // missing or changed since it was stored).
+        var group = app.MapGroup(Prefix)
+            .WithTags("Raw data (development only)")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status500InternalServerError);
+
         // An index of what was stored, linking to each response.
-        app.MapGet(Prefix, (Guid analysisId, IAnalysisInputRepository repository, ILogger<Program> logger,
+        group.MapGet("", (Guid analysisId, IAnalysisInputRepository repository, ILogger<Program> logger,
                 CancellationToken cancellationToken) =>
-            ReadAsync(analysisId, repository, logger, cancellationToken, input => Results.Ok(RawDataIndex.From(input))));
+            ReadAsync(analysisId, repository, logger, cancellationToken, input => Results.Ok(RawDataIndex.From(input))))
+            .WithName("GetRawDataIndex")
+            .WithSummary("Lists the stored Enable Banking responses of an analysis.")
+            .WithDescription(
+                "Returns the analysis metadata and a link to the session response and to every transaction page, " +
+                "grouped by account in retrieval order. The responses themselves are not included.")
+            .Produces<RawDataIndex>();
 
-        app.MapGet($"{Prefix}/session", (Guid analysisId, IAnalysisInputRepository repository,
+        group.MapGet("/session", (Guid analysisId, IAnalysisInputRepository repository,
                 ILogger<Program> logger, CancellationToken cancellationToken) =>
-            ReadAsync(analysisId, repository, logger, cancellationToken, input => Json(input.RawProviderSessionJson)));
+            ReadAsync(analysisId, repository, logger, cancellationToken, input => Json(input.RawProviderSessionJson)))
+            .WithName("GetRawSessionResponse")
+            .WithSummary("Returns the stored session response of an analysis.")
+            .WithDescription(
+                "The response to the Enable Banking session request, byte for byte as Enable Banking returned it, " +
+                "after its blob passed the SHA-256 check.")
+            .Produces(StatusCodes.Status200OK, contentType: "application/json");
 
-        app.MapGet($"{Prefix}/accounts/{{accountId}}/pages/{{pageOrder:int}}", (Guid analysisId, string accountId,
+        group.MapGet("/accounts/{accountId}/pages/{pageOrder:int}", (Guid analysisId, string accountId,
                 int pageOrder, IAnalysisInputRepository repository, ILogger<Program> logger,
                 CancellationToken cancellationToken) =>
             ReadAsync(analysisId, repository, logger, cancellationToken, input =>
@@ -38,7 +57,14 @@ internal static class RawDataEndpoints
                         page.PageOrder == pageOrder)
                     is { } page
                     ? Json(page.RawJson)
-                    : Results.Problem("The analysis has no such response page.", statusCode: StatusCodes.Status404NotFound)));
+                    : Results.Problem("The analysis has no such response page.", statusCode: StatusCodes.Status404NotFound)))
+            .WithName("GetRawTransactionPage")
+            .WithSummary("Returns one stored transaction page of an account.")
+            .WithDescription(
+                "One paginated Enable Banking transactions response, byte for byte as returned, after its blob passed " +
+                "the SHA-256 check. accountId is the Enable Banking account UID, URL-escaped; pageOrder starts at 0. " +
+                "The links in the index have both filled in.")
+            .Produces(StatusCodes.Status200OK, contentType: "application/json");
     }
 
     private static async Task<IResult> ReadAsync(
