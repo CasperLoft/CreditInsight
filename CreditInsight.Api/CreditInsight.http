@@ -2,6 +2,10 @@
 
 @AnalysisId = 00000000-0000-0000-0000-000000000000
 
+### Development only: retrieve the stored analysis result.
+GET {{CreditInsight_HostAddress}}/api/analyses/{{AnalysisId}}/result
+Accept: application/json
+
 ### Development only: index of the stored Enable Banking responses of an analysis, with a link to each one.
 GET {{CreditInsight_HostAddress}}/dev/analyses/{{AnalysisId}}/raw
 Accept: application/json
