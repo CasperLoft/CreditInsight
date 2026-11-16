@@ -34,42 +34,55 @@ public sealed class RawDataOrphanCleanerTests : IAsyncLifetime
     public async Task CleanUp_DeletesOldBlobsWithoutRowAndKeepsTheRest()
     {
         var stored = await StoreAsync();
-        await _blobs.UploadAsync("old-orphan.json", BinaryData.FromString("{}"));
+        var oldOrphan = await UploadOrphanAsync();
         _clock.Now += GracePeriod + TimeSpan.FromMinutes(1);
-        await _blobs.UploadAsync("recent-orphan.json", BinaryData.FromString("{}"));
+        var recentOrphan = await UploadOrphanAsync();
 
         var result = await CreateCleaner().CleanUpAsync();
 
         Assert.Equal(new RawDataOrphanCleanupResult(Checked: 2, Deleted: 1, Failed: 0), result);
-        Assert.Equal(
-            [BlobBackedAnalysisInputRepository.GetBlobKey(stored), "recent-orphan.json"],
-            _blobs.Blobs.Keys.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(oldOrphan, _blobs.Blobs.Keys);
+        Assert.Contains(RawDataBlobKey.For(stored), _blobs.Blobs.Keys);
+        Assert.Contains(recentOrphan, _blobs.Blobs.Keys);
     }
 
     [Fact]
     public async Task CleanUp_KeepsAnOrphanInsideTheGracePeriod()
     {
         // It may still be waiting for its row.
-        await _blobs.UploadAsync("in-flight.json", BinaryData.FromString("{}"));
+        var inFlight = await UploadOrphanAsync();
         _clock.Now += GracePeriod - TimeSpan.FromSeconds(1);
 
         var result = await CreateCleaner().CleanUpAsync();
 
         Assert.Equal(0, result.Checked);
-        Assert.Contains("in-flight.json", _blobs.Blobs.Keys);
+        Assert.Contains(inFlight, _blobs.Blobs.Keys);
     }
 
     [Fact]
     public async Task CleanUp_WhenADeleteFails_ReportsItAndKeepsTheBlobForTheNextRun()
     {
-        await _blobs.UploadAsync("orphan.json", BinaryData.FromString("{}"));
+        var orphan = await UploadOrphanAsync();
         _clock.Now += GracePeriod * 2;
         _blobs.DeleteFailure = new RequestFailedException(503, "unavailable");
 
         var result = await CreateCleaner().CleanUpAsync();
 
         Assert.Equal(new RawDataOrphanCleanupResult(Checked: 1, Deleted: 0, Failed: 1), result);
-        Assert.Contains("orphan.json", _blobs.Blobs.Keys);
+        Assert.Contains(orphan, _blobs.Blobs.Keys);
+    }
+
+    [Fact]
+    public async Task CleanUp_LeavesBlobsItDidNotNameAlone()
+    {
+        await _blobs.UploadAsync("notes.json", BinaryData.FromString("{}"));
+        await _blobs.UploadAsync(RawDataBlobKey.For(Guid.NewGuid()).ToUpperInvariant(), BinaryData.FromString("{}"));
+        _clock.Now += GracePeriod * 2;
+
+        var result = await CreateCleaner().CleanUpAsync();
+
+        Assert.Equal(0, result.Checked);
+        Assert.Equal(2, _blobs.Blobs.Count);
     }
 
     [Fact]
@@ -99,14 +112,14 @@ public sealed class RawDataOrphanCleanerTests : IAsyncLifetime
         var stored = await StoreAsync();
         for (var i = 0; i < 250; i++)
         {
-            await _blobs.UploadAsync($"orphan-{i:D3}.json", BinaryData.FromString("{}"));
+            await UploadOrphanAsync();
         }
         _clock.Now += GracePeriod * 2;
 
         var result = await CreateCleaner().CleanUpAsync();
 
         Assert.Equal(new RawDataOrphanCleanupResult(Checked: 251, Deleted: 250, Failed: 0), result);
-        Assert.Equal(BlobBackedAnalysisInputRepository.GetBlobKey(stored), Assert.Single(_blobs.Blobs.Keys));
+        Assert.Equal(RawDataBlobKey.For(stored), Assert.Single(_blobs.Blobs.Keys));
     }
 
     private async Task<Guid> StoreAsync()
@@ -116,6 +129,13 @@ public sealed class RawDataOrphanCleanerTests : IAsyncLifetime
         await CreateRepository(context).StoreAsync(
             new AnalysisInput(analysisId, "Enable Banking", null, "{}", _clock.GetUtcNow(), []));
         return analysisId;
+    }
+
+    private async Task<string> UploadOrphanAsync()
+    {
+        var blobKey = RawDataBlobKey.For(Guid.NewGuid());
+        await _blobs.UploadAsync(blobKey, BinaryData.FromString("{}"));
+        return blobKey;
     }
 
     private RawDataOrphanCleaner CreateCleaner() => new(

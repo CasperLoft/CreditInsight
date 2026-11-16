@@ -102,8 +102,7 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
         {
             AnalysisId = analysisId,
             ProviderName = "Enable Banking",
-            RetrievedAtUtc = DateTimeOffset.UnixEpoch,
-            RawDataBlobKey = BlobBackedAnalysisInputRepository.GetBlobKey(analysisId)
+            RetrievedAtUtc = DateTimeOffset.UnixEpoch
         });
         await context.SaveChangesAsync();
         return analysisId;

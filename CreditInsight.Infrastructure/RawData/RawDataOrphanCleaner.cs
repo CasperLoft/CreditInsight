@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 namespace CreditInsight.Infrastructure.RawData;
 
 /// <summary>
-/// One cleanup run: deletes raw data blobs older than the grace period that no analysis row points to.
+/// One cleanup run: deletes raw data blobs older than the grace period whose analysis has no row.
 /// </summary>
 /// <remarks>
 /// The input repository already deletes the blob when the row cannot be written. This covers the case it cannot:
@@ -26,7 +26,7 @@ public sealed class RawDataOrphanCleaner(
     {
         var cutoff = clock.GetUtcNow() - options.Value.GracePeriod;
         var result = new RawDataOrphanCleanupResult(0, 0, 0);
-        var batch = new List<string>(BatchSize);
+        var batch = new List<Guid>(BatchSize);
 
         await foreach (var blob in rawData.ListAsync(cancellationToken))
         {
@@ -35,7 +35,14 @@ public sealed class RawDataOrphanCleaner(
                 continue;
             }
 
-            batch.Add(blob.Key);
+            if (!RawDataBlobKey.TryGetAnalysisId(blob.Key, out var analysisId))
+            {
+                // Not named by this application, so not ours to judge.
+                logger.LogWarning("Skipped raw data blob {BlobKey}: its name is not an analysis ID.", blob.Key);
+                continue;
+            }
+
+            batch.Add(analysisId);
             if (batch.Count == BatchSize)
             {
                 result += await CleanUpBatchAsync(batch, cancellationToken);
@@ -52,24 +59,25 @@ public sealed class RawDataOrphanCleaner(
     }
 
     private async Task<RawDataOrphanCleanupResult> CleanUpBatchAsync(
-        IReadOnlyCollection<string> blobKeys,
+        IReadOnlyCollection<Guid> analysisIds,
         CancellationToken cancellationToken)
     {
-        var referenced = (await dbContext.AnalysisInputs
+        var existing = (await dbContext.AnalysisInputs
                 .AsNoTracking()
-                .Where(x => blobKeys.Contains(x.RawDataBlobKey))
-                .Select(x => x.RawDataBlobKey)
+                .Where(x => analysisIds.Contains(x.AnalysisId))
+                .Select(x => x.AnalysisId)
                 .ToListAsync(cancellationToken))
-            .ToHashSet(StringComparer.Ordinal);
+            .ToHashSet();
 
         int deleted = 0, failed = 0;
-        foreach (var blobKey in blobKeys.Where(key => !referenced.Contains(key)))
+        foreach (var analysisId in analysisIds.Where(id => !existing.Contains(id)))
         {
+            var blobKey = RawDataBlobKey.For(analysisId);
             try
             {
                 await rawData.DeleteIfExistsAsync(blobKey, cancellationToken);
                 deleted++;
-                logger.LogWarning("Deleted orphan raw data blob {BlobKey}: no analysis row points to it.", blobKey);
+                logger.LogWarning("Deleted orphan raw data blob {BlobKey}: analysis {AnalysisId} has no row.", blobKey, analysisId);
             }
             catch (RequestFailedException exception)
             {
@@ -79,7 +87,7 @@ public sealed class RawDataOrphanCleaner(
             }
         }
 
-        return new RawDataOrphanCleanupResult(blobKeys.Count, deleted, failed);
+        return new RawDataOrphanCleanupResult(analysisIds.Count, deleted, failed);
     }
 }
 

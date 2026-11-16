@@ -10,8 +10,8 @@ using Microsoft.Extensions.Logging;
 namespace CreditInsight.Infrastructure.Persistence;
 
 /// <summary>
-/// Stores the raw provider data of an analysis as one write-once blob, and the analysis row in SQL with the blob
-/// key. The blob is the only copy of the raw data.
+/// Stores the raw provider data of an analysis as one write-once blob, and the analysis row in SQL. The blob is the
+/// only copy of the raw data; its name is derived from the analysis ID (<see cref="RawDataBlobKey"/>).
 /// </summary>
 /// <remarks>
 /// The two stores share no transaction, so the blob is written first: a row then never points to a missing blob.
@@ -25,11 +25,9 @@ public sealed class BlobBackedAnalysisInputRepository(
     private const string StoreFailed = "The analysis input could not be stored.";
     private const string ReadFailed = "The analysis input could not be read.";
 
-    public static string GetBlobKey(Guid analysisId) => $"{analysisId:D}.json";
-
     public async Task StoreAsync(AnalysisInput analysisInput, CancellationToken cancellationToken = default)
     {
-        var blobKey = GetBlobKey(analysisInput.AnalysisId);
+        var blobKey = RawDataBlobKey.For(analysisInput.AnalysisId);
 
         // Storage messages can contain account names and request details, so callers get a generic message.
         try
@@ -49,8 +47,7 @@ public sealed class BlobBackedAnalysisInputRepository(
                 AnalysisId = analysisInput.AnalysisId,
                 ProviderName = analysisInput.ProviderName,
                 ProviderSessionId = analysisInput.ProviderSessionId,
-                RetrievedAtUtc = analysisInput.RetrievedAtUtc,
-                RawDataBlobKey = blobKey
+                RetrievedAtUtc = analysisInput.RetrievedAtUtc
             });
             await dbContext.SaveChangesAsync(cancellationToken);
         }
@@ -71,17 +68,13 @@ public sealed class BlobBackedAnalysisInputRepository(
     {
         try
         {
-            var blobKey = await dbContext.AnalysisInputs
-                .AsNoTracking()
-                .Where(x => x.AnalysisId == analysisId)
-                .Select(x => x.RawDataBlobKey)
-                .SingleOrDefaultAsync(cancellationToken);
-            if (blobKey is null)
+            // The row is what makes an analysis exist; a blob without one is an orphan awaiting cleanup.
+            if (!await dbContext.AnalysisInputs.AnyAsync(x => x.AnalysisId == analysisId, cancellationToken))
             {
                 return null;
             }
 
-            var content = await rawData.DownloadAsync(blobKey, cancellationToken)
+            var content = await rawData.DownloadAsync(RawDataBlobKey.For(analysisId), cancellationToken)
                 ?? throw new AnalysisInputPersistenceException($"{ReadFailed} Its raw data blob is missing.");
             var input = RawAnalysisInputDocument.Deserialize(content);
 

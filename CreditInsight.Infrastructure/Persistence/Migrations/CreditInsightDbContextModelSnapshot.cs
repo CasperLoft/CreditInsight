@@ -37,18 +37,10 @@ namespace CreditInsight.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
-                    b.Property<string>("RawDataBlobKey")
-                        .IsRequired()
-                        .HasMaxLength(1024)
-                        .HasColumnType("nvarchar(1024)");
-
                     b.Property<DateTimeOffset>("RetrievedAtUtc")
                         .HasColumnType("datetimeoffset");
 
                     b.HasKey("AnalysisId");
-
-                    b.HasIndex("RawDataBlobKey")
-                        .IsUnique();
 
                     b.ToTable("AnalysisInputs", (string)null);
                 });

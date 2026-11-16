@@ -42,10 +42,9 @@ public sealed class BlobBackedAnalysisInputRepositoryTests : IAsyncLifetime
         await CreateRepository(context).StoreAsync(input);
         var stored = await CreateRepository(CreateContext()).GetAsync(input.AnalysisId);
 
-        var blobKey = Assert.Single(_blobs.Blobs.Keys);
-        var row = await CreateContext().AnalysisInputs.SingleAsync();
-        Assert.Equal(blobKey, row.RawDataBlobKey);
-        Assert.Equal(BlobBackedAnalysisInputRepository.GetBlobKey(input.AnalysisId), blobKey);
+        // One row and one blob, named after the analysis ID.
+        Assert.Equal(RawDataBlobKey.For(input.AnalysisId), Assert.Single(_blobs.Blobs.Keys));
+        Assert.Equal(input.AnalysisId, (await CreateContext().AnalysisInputs.SingleAsync()).AnalysisId);
 
         Assert.NotNull(stored);
         Assert.Equal(input.AnalysisId, stored.AnalysisId);
@@ -71,7 +70,7 @@ public sealed class BlobBackedAnalysisInputRepositoryTests : IAsyncLifetime
 
         await collector.CollectAsync(analysisId, "code", transactionLookbackDays: 90);
 
-        var blob = _blobs.Blobs[BlobBackedAnalysisInputRepository.GetBlobKey(analysisId)].ToArray();
+        var blob = _blobs.Blobs[RawDataBlobKey.For(analysisId)].ToArray();
         // The exact UTF-8 bytes of each response appear in the blob, not a re-encoded version.
         foreach (var response in new[] { session, firstPage, secondPage })
         {

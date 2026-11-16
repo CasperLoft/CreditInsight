@@ -13,7 +13,7 @@ public sealed class CreditInsightDbContext(DbContextOptions<CreditInsightDbConte
     {
         var usesSqlServer = Database.IsSqlServer();
 
-        // The raw provider data lives only in blob storage; the row records where.
+        // The raw provider data lives only in blob storage, in the blob named after AnalysisId.
         modelBuilder.Entity<AnalysisInputEntity>(entity =>
         {
             entity.ToTable("AnalysisInputs");
@@ -21,8 +21,6 @@ public sealed class CreditInsightDbContext(DbContextOptions<CreditInsightDbConte
             entity.Property(x => x.ProviderName).HasMaxLength(100).IsRequired();
             entity.Property(x => x.ProviderSessionId).HasMaxLength(256);
             entity.Property(x => x.RetrievedAtUtc).IsRequired();
-            entity.Property(x => x.RawDataBlobKey).HasMaxLength(1024).IsRequired();
-            entity.HasIndex(x => x.RawDataBlobKey).IsUnique();
         });
 
         // One result per stored input. The whole result is kept as JSON: for the POC it is only read back whole.
@@ -51,9 +49,6 @@ public sealed class AnalysisInputEntity
     public string ProviderName { get; set; } = null!;
     public string? ProviderSessionId { get; set; }
     public DateTimeOffset RetrievedAtUtc { get; set; }
-
-    /// <summary>Key of the blob holding the session response and all transaction pages as received.</summary>
-    public string RawDataBlobKey { get; set; } = null!;
 }
 
 public sealed class AnalysisResultEntity
