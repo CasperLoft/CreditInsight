@@ -12,8 +12,9 @@ The transaction analysis service is a separate Java 25 / Spring Boot gRPC servic
 
 ## Local setup
 Secrets are per developer and live in user-secrets, never in git. The Aspire AppHost starts
-the local Microsoft SQL Server container, applies local migrations, starts the Java analyser on port 9090 and
-the API, and opens the Aspire dashboard. The API waits for both the database and the analyser.
+the local Microsoft SQL Server container and an Azurite (Azure Storage emulator) container, applies local
+migrations, starts the Java analyser on port 9090 and the API, and opens the Aspire dashboard. The API waits for the
+database, blob storage and the analyser.
 
 ```
 dotnet user-secrets set "Parameters:sql-password" "<a strong local SQL Server password>" --project CreditInsight.AppHost
@@ -22,15 +23,17 @@ dotnet user-secrets set "EnableBanking:PrivateKeyPath" "<absolute path to your .
 dotnet run --project CreditInsight.AppHost
 ```
 
-The AppHost provides `ConnectionStrings:CreditInsight` and `AnalysisService:Address` to the API. To run the API
-without Aspire, configure that connection string with user-secrets or an environment variable instead, and start
+The AppHost provides `ConnectionStrings:CreditInsight`, `ConnectionStrings:blobs` and `AnalysisService:Address` to
+the API. Azurite uses its public development key, so there is no storage secret to set. To run the API without
+Aspire, configure those connection strings with user-secrets or environment variables instead, and start
 the analyser yourself (`cd CreditInsight.Analyser && ./mvnw spring-boot:run`).
 Do not commit either the SQL password or a real connection string.
 
 ### Reset local data
 
-The SQL Server data volume survives AppHost restarts. To remove all local POC data, stop the
-AppHost and delete the Docker volume whose name ends in `-sql-data` (listed by `docker volume ls`).
+The SQL Server and Azurite data volumes survive AppHost restarts. To remove all local POC data, stop the
+AppHost and delete the Docker volumes whose names end in `-sql-data` and `-storage-data` (listed by
+`docker volume ls`). Delete both together: an analysis row without its blob cannot be read.
 This is destructive and cannot be undone.
 
 Microsoft SQL Server's Linux container is x64-only. On Apple Silicon it runs under unsupported
@@ -92,14 +95,21 @@ reference has `"entryReference": null`, and the account, page and position ident
 input. `transactionIds` lists only the entry references that exist. The analysis result is not stored: it is only
 in the response. The JSON payloads are never logged; logs carry the `analysisId`, counts and status codes.
 
+The raw provider data is stored only in blob storage: one write-once blob per analysis in the
+`raw-provider-responses` container, named `<analysisId>.json`. It holds the session response and every transaction
+page, grouped by account in retrieval order, each embedded exactly as Enable Banking returned it. The SQL row in
+`AnalysisInputs` records the provider, session ID, retrieval time and the blob key. The blob is written before the
+row, and deleted again if the row cannot be written.
+
 To confirm the stored input for a run, query the local database (for example from Rider, on `localhost,1433`):
 
 ```sql
-SELECT a.AnalysisId, a.ProviderSessionId, p.AccountId, p.PageOrder, LEN(p.RawJson) AS RawJsonLength
-FROM AnalysisInputs a JOIN RawProviderResponsePages p ON p.AnalysisId = a.AnalysisId
-WHERE a.AnalysisId = '<analysisId from the response>'
-ORDER BY p.AccountId, p.PageOrder;
+SELECT AnalysisId, ProviderSessionId, RetrievedAtUtc, RawDataBlobKey
+FROM AnalysisInputs
+WHERE AnalysisId = '<analysisId from the response>';
 ```
+
+Then open the blob with Azure Storage Explorer or Rider's Azure plugin, connected to the local emulator.
 
 ### Errors
 
@@ -111,6 +121,7 @@ messages or the analyser's error text.
 | Unknown or expired `state`, or consent not completed | 400 | – |
 | Enable Banking rejected a request | 502 | `false` |
 | The input could not be stored | 503 | `false` |
+| The stored input could not be read back for analysis | 503 | `true` |
 | The analyser is unreachable | 503 | `true` |
 | The analyser did not answer within `AnalysisService:TimeoutSeconds` | 504 | `true` |
 | The analyser rejected the input or failed | 502 | `true` |

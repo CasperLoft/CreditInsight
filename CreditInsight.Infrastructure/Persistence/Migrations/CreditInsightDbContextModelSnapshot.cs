@@ -37,14 +37,18 @@ namespace CreditInsight.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
-                    b.Property<string>("RawProviderSessionJson")
+                    b.Property<string>("RawDataBlobKey")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(1024)
+                        .HasColumnType("nvarchar(1024)");
 
                     b.Property<DateTimeOffset>("RetrievedAtUtc")
                         .HasColumnType("datetimeoffset");
 
                     b.HasKey("AnalysisId");
+
+                    b.HasIndex("RawDataBlobKey")
+                        .IsUnique();
 
                     b.ToTable("AnalysisInputs", (string)null);
                 });
@@ -71,40 +75,6 @@ namespace CreditInsight.Infrastructure.Persistence.Migrations
                     b.ToTable("AnalysisResults", (string)null);
                 });
 
-            modelBuilder.Entity("CreditInsight.Infrastructure.Persistence.RawProviderResponsePageEntity", b =>
-                {
-                    b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
-
-                    b.Property<string>("AccountId")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
-                    b.Property<Guid>("AnalysisId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("PageOrder")
-                        .HasColumnType("int");
-
-                    b.Property<string>("RawJson")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTimeOffset>("RetrievedAtUtc")
-                        .HasColumnType("datetimeoffset");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AnalysisId", "AccountId", "PageOrder")
-                        .IsUnique();
-
-                    b.ToTable("RawProviderResponsePages", (string)null);
-                });
-
             modelBuilder.Entity("CreditInsight.Infrastructure.Persistence.AnalysisResultEntity", b =>
                 {
                     b.HasOne("CreditInsight.Infrastructure.Persistence.AnalysisInputEntity", "AnalysisInput")
@@ -114,22 +84,6 @@ namespace CreditInsight.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("AnalysisInput");
-                });
-
-            modelBuilder.Entity("CreditInsight.Infrastructure.Persistence.RawProviderResponsePageEntity", b =>
-                {
-                    b.HasOne("CreditInsight.Infrastructure.Persistence.AnalysisInputEntity", "AnalysisInput")
-                        .WithMany("RawProviderResponsePages")
-                        .HasForeignKey("AnalysisId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("AnalysisInput");
-                });
-
-            modelBuilder.Entity("CreditInsight.Infrastructure.Persistence.AnalysisInputEntity", b =>
-                {
-                    b.Navigation("RawProviderResponsePages");
                 });
 #pragma warning restore 612, 618
         }

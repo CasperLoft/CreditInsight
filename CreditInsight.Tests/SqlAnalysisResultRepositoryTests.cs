@@ -97,8 +97,15 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
     {
         var analysisId = Guid.NewGuid();
         await using var context = new CreditInsightDbContext(_options);
-        await new SqlAnalysisInputRepository(context).StoreAsync(
-            new AnalysisInput(analysisId, "Enable Banking", null, "{}", DateTimeOffset.UnixEpoch, []));
+        // Only the row is needed as the result's parent; the raw data blob is not involved.
+        context.AnalysisInputs.Add(new AnalysisInputEntity
+        {
+            AnalysisId = analysisId,
+            ProviderName = "Enable Banking",
+            RetrievedAtUtc = DateTimeOffset.UnixEpoch,
+            RawDataBlobKey = BlobBackedAnalysisInputRepository.GetBlobKey(analysisId)
+        });
+        await context.SaveChangesAsync();
         return analysisId;
     }
 }

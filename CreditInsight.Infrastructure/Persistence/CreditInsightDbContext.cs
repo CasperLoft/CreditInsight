@@ -7,44 +7,22 @@ public sealed class CreditInsightDbContext(DbContextOptions<CreditInsightDbConte
 {
     public DbSet<AnalysisInputEntity> AnalysisInputs => Set<AnalysisInputEntity>();
 
-    public DbSet<RawProviderResponsePageEntity> RawProviderResponsePages => Set<RawProviderResponsePageEntity>();
-
     public DbSet<AnalysisResultEntity> AnalysisResults => Set<AnalysisResultEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var usesSqlServer = Database.IsSqlServer();
 
+        // The raw provider data lives only in blob storage; the row records where.
         modelBuilder.Entity<AnalysisInputEntity>(entity =>
         {
             entity.ToTable("AnalysisInputs");
             entity.HasKey(x => x.AnalysisId);
             entity.Property(x => x.ProviderName).HasMaxLength(100).IsRequired();
             entity.Property(x => x.ProviderSessionId).HasMaxLength(256);
-            var rawProviderSessionJson = entity.Property(x => x.RawProviderSessionJson).IsRequired();
-            if (usesSqlServer)
-            {
-                rawProviderSessionJson.HasColumnType("nvarchar(max)");
-            }
             entity.Property(x => x.RetrievedAtUtc).IsRequired();
-            entity.HasMany(x => x.RawProviderResponsePages)
-                .WithOne(x => x.AnalysisInput)
-                .HasForeignKey(x => x.AnalysisId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<RawProviderResponsePageEntity>(entity =>
-        {
-            entity.ToTable("RawProviderResponsePages");
-            entity.HasKey(x => x.Id);
-            entity.Property(x => x.AccountId).HasMaxLength(256).IsRequired();
-            var rawJson = entity.Property(x => x.RawJson).IsRequired();
-            if (usesSqlServer)
-            {
-                rawJson.HasColumnType("nvarchar(max)");
-            }
-            entity.Property(x => x.RetrievedAtUtc).IsRequired();
-            entity.HasIndex(x => new { x.AnalysisId, x.AccountId, x.PageOrder }).IsUnique();
+            entity.Property(x => x.RawDataBlobKey).HasMaxLength(1024).IsRequired();
+            entity.HasIndex(x => x.RawDataBlobKey).IsUnique();
         });
 
         // One result per stored input. The whole result is kept as JSON: for the POC it is only read back whole.
@@ -72,20 +50,10 @@ public sealed class AnalysisInputEntity
     public Guid AnalysisId { get; set; }
     public string ProviderName { get; set; } = null!;
     public string? ProviderSessionId { get; set; }
-    public string RawProviderSessionJson { get; set; } = null!;
     public DateTimeOffset RetrievedAtUtc { get; set; }
-    public List<RawProviderResponsePageEntity> RawProviderResponsePages { get; set; } = [];
-}
 
-public sealed class RawProviderResponsePageEntity
-{
-    public long Id { get; set; }
-    public Guid AnalysisId { get; set; }
-    public string AccountId { get; set; } = null!;
-    public int PageOrder { get; set; }
-    public string RawJson { get; set; } = null!;
-    public DateTimeOffset RetrievedAtUtc { get; set; }
-    public AnalysisInputEntity AnalysisInput { get; set; } = null!;
+    /// <summary>Key of the blob holding the session response and all transaction pages as received.</summary>
+    public string RawDataBlobKey { get; set; } = null!;
 }
 
 public sealed class AnalysisResultEntity

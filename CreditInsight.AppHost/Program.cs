@@ -15,12 +15,15 @@ var database = builder.AddSqlServer("sql", sqlPassword)
     .WithLifetime(ContainerLifetime.Persistent)
     .AddDatabase("CreditInsight");
 
-var blobs = builder.AddAzureStorage("storage")
-        .RunAsEmulator(azurite => azurite
-            .WithDataVolume()
-            .WithLifetime(ContainerLifetime.Persistent))
-        .AddBlobs("blobs");
-
+// Raw Enable Banking responses, one write-once blob per analysis. Azurite runs locally, with no committed
+// credentials; deployment provisions a real storage account from the same definition.
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator(azurite => azurite
+        .WithDataVolume()
+        .WithLifetime(ContainerLifetime.Persistent));
+var blobs = storage.AddBlobs("blobs");
+// Must match AzureBlobRawProviderDataStore.ContainerName in Infrastructure.
+storage.AddBlobContainer("raw-provider-responses");
 
 // The Java analyser runs through its Maven wrapper, so a JDK 25 must be installed (see CreditInsight.Analyser/README.md).
 // The endpoint is not proxied: the analyser listens on 9090 itself and serves gRPC over cleartext HTTP/2.

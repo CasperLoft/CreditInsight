@@ -12,10 +12,12 @@ namespace CreditInsight.Application.OpenBanking;
 /// </summary>
 /// <remarks>
 /// The pipeline is synchronous for the POC. Analysis takes the stored <see cref="AnalysisInput"/> as its only
-/// input, so it can move to a background worker later without changing retrieval or storage.
+/// input, read back from storage rather than taken from memory, so it can move to a background worker later
+/// without changing retrieval or storage.
 /// </remarks>
 public sealed class OpenBankingAnalysisOrchestrator(
     OpenBankingCallbackProcessor collector,
+    IAnalysisInputRepository analysisInputs,
     ITransactionAnalysisClient analysisClient,
     IAnalysisResultRepository analysisResults,
     TimeProvider clock,
@@ -36,14 +38,25 @@ public sealed class OpenBankingAnalysisOrchestrator(
         var analysisId = Guid.NewGuid();
         using var _ = logger.BeginScope(new Dictionary<string, object> { ["AnalysisId"] = analysisId });
 
-        AnalysisInput input;
         try
         {
-            input = await collector.CollectAsync(analysisId, authorizationCode, transactionLookbackDays, cancellationToken);
+            await collector.CollectAsync(analysisId, authorizationCode, transactionLookbackDays, cancellationToken);
         }
         catch (Exception exception) when (exception is EnableBankingApiException or AnalysisInputPersistenceException)
         {
             throw new OpenBankingAnalysisException(analysisId, inputStored: false, exception);
+        }
+
+        // The analyser gets what was stored, not what is in memory, so every analysis can be repeated from storage.
+        AnalysisInput input;
+        try
+        {
+            input = await analysisInputs.GetAsync(analysisId, cancellationToken)
+                ?? throw new AnalysisInputPersistenceException("The stored analysis input could not be found.");
+        }
+        catch (AnalysisInputPersistenceException exception)
+        {
+            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
         }
 
         logger.LogInformation(
