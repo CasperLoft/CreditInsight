@@ -34,6 +34,10 @@ Do not commit either the SQL password or a real connection string.
 The local Backoffice can retrieve a stored result using its analysis ID. This unauthenticated endpoint is mapped
 only in Development; use synthetic data locally and agree on authentication and access control before wider exposure.
 
+After starting the AppHost, open [Swagger UI](https://localhost:7118/swagger) in a browser. Expand
+`GET /api/analyses/{analysisId}/result`, select **Try it out**, enter an ID from a completed sandbox analysis,
+and select **Execute**. An unknown ID returns `404`. The UI is available only in Development.
+
 ```http
 GET /api/analyses/3f2b8c1e-1111-4222-8333-444444444444/result
 Accept: application/json

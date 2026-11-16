@@ -42,6 +42,7 @@ var analyser = builder.AddExecutable(
 var api = builder.AddProject<Projects.CreditInsight_Api>("api")
     // Enable Banking redirects to this registered, local HTTPS callback URL.
     .WithHttpsEndpoint(port: 7118)
+    .WithUrlForEndpoint("https", endpoint => new() { Url = "/swagger", DisplayText = "Swagger UI" })
     .WithReference(database)
     .WithReference(blobs)
     .WithEnvironment("AnalysisService__Address", analyser.GetEndpoint("grpc"))

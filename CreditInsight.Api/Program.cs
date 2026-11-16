@@ -30,6 +30,7 @@ app.Services.GetRequiredService<IEnableBankingJwtProvider>().GetToken();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "CreditInsight API v1"));
 
     // Dev-only smoke test: succeeds only if Enable Banking accepts our application ID and signed JWT.
     app.MapGet("/dev/enablebanking/application", async (
