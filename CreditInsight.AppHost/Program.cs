@@ -1,4 +1,3 @@
-using Aspire.Hosting.ApplicationModel;
 using Microsoft.Extensions.Configuration;
 
 var builder = DistributedApplication.CreateBuilder(args);
@@ -15,6 +14,16 @@ var database = builder.AddSqlServer("sql", sqlPassword)
     .WithDataVolume()
     .WithLifetime(ContainerLifetime.Persistent)
     .AddDatabase("CreditInsight");
+
+// Raw Enable Banking responses, one write-once blob per analysis. Azurite runs locally, with no committed
+// credentials; deployment provisions a real storage account from the same definition.
+var storage = builder.AddAzureStorage("storage")
+    .RunAsEmulator(azurite => azurite
+        .WithDataVolume()
+        .WithLifetime(ContainerLifetime.Persistent));
+var blobs = storage.AddBlobs("blobs");
+// Must match AzureBlobRawProviderDataStore.ContainerName in Infrastructure.
+storage.AddBlobContainer("raw-provider-responses");
 
 // The Java analyser runs through its Maven wrapper, so a JDK 25 must be installed (see CreditInsight.Analyser/README.md).
 // The endpoint is not proxied: the analyser listens on 9090 itself and serves gRPC over cleartext HTTP/2.
@@ -34,8 +43,10 @@ var api = builder.AddProject<Projects.CreditInsight_Api>("api")
     // Enable Banking redirects to this registered, local HTTPS callback URL.
     .WithHttpsEndpoint(port: 7118)
     .WithReference(database)
+    .WithReference(blobs)
     .WithEnvironment("AnalysisService__Address", analyser.GetEndpoint("grpc"))
     .WaitFor(database)
+    .WaitFor(blobs)
     .WaitFor(analyser);
 
 var migrations = api.AddEFMigrations("credit-insight-migrations")

@@ -1,6 +1,18 @@
 @CreditInsight_HostAddress = http://localhost:5261
 
-GET {{CreditInsight_HostAddress}}/weatherforecast/
+@AnalysisId = 00000000-0000-0000-0000-000000000000
+
+### Development only: index of the stored Enable Banking responses of an analysis, with a link to each one.
+GET {{CreditInsight_HostAddress}}/dev/analyses/{{AnalysisId}}/raw
+Accept: application/json
+
+### The session response, exactly as Enable Banking returned it.
+GET {{CreditInsight_HostAddress}}/dev/analyses/{{AnalysisId}}/raw/session
+Accept: application/json
+
+### One transaction page, exactly as Enable Banking returned it. Copy accountId from the index; pageOrder starts at 0.
+@AccountId = 00000000-0000-0000-0000-000000000000
+GET {{CreditInsight_HostAddress}}/dev/analyses/{{AnalysisId}}/raw/accounts/{{AccountId}}/pages/0
 Accept: application/json
 
 ###

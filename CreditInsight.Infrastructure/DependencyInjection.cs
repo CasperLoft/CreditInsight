@@ -2,6 +2,7 @@ using CreditInsight.Analysis.V1;
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Infrastructure.Analysis;
 using CreditInsight.Infrastructure.Persistence;
+using CreditInsight.Infrastructure.RawData;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using CreditInsight.Infrastructure.EnableBanking;
@@ -19,7 +20,16 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException("ConnectionStrings:CreditInsight must be configured.");
 
         services.AddDbContext<CreditInsightDbContext>(options => options.UseSqlServer(ConfigureConnectionString(connectionString)));
-        services.AddScoped<IAnalysisInputRepository, SqlAnalysisInputRepository>();
+        // Requires a BlobServiceClient registration; the API adds it from the AppHost's "blobs" resource.
+        services.AddSingleton<IRawProviderDataStore, AzureBlobRawProviderDataStore>();
+        services.AddScoped<IAnalysisInputRepository, BlobBackedAnalysisInputRepository>();
+
+        services.AddOptions<RawDataOrphanCleanupOptions>()
+            .Bind(configuration.GetSection(RawDataOrphanCleanupOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<RawDataOrphanCleanupOptions>, RawDataOrphanCleanupOptionsValidator>();
+        services.AddScoped<RawDataOrphanCleaner>();
+        services.AddHostedService<RawDataOrphanCleanupService>();
         services.AddScoped<IAnalysisResultRepository, SqlAnalysisResultRepository>();
 
         services.AddOptions<EnableBankingOptions>()

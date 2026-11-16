@@ -17,8 +17,11 @@ internal static class OpenBankingAnalysisProblem
                 logger, exception, $"Enable Banking status {(int)provider.StatusCode}",
                 StatusCodes.Status502BadGateway, "Could not retrieve bank account information."),
             AnalysisInputPersistenceException => LogAndDescribe(
-                logger, exception, "database failure",
-                StatusCodes.Status503ServiceUnavailable, "Could not store the bank data. Please try again."),
+                logger, exception, "input storage failure",
+                StatusCodes.Status503ServiceUnavailable,
+                exception.InputStored
+                    ? "Could not read the stored bank data back for analysis."
+                    : "Could not store the bank data. Please try again."),
             TransactionAnalysisException analysis => LogAndDescribe(
                 logger, exception, $"analysis failure {analysis.Failure}",
                 analysis.Failure switch

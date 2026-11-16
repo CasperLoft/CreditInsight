@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using CreditInsight.Api.OpenBanking;
+using CreditInsight.Api.RawData;
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.OpenBanking;
 using CreditInsight.Infrastructure;
@@ -7,6 +8,8 @@ using CreditInsight.Infrastructure.EnableBanking;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddAzureBlobServiceClient("blobs");
 
 builder.Services.AddOpenApi();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -43,6 +46,9 @@ if (app.Environment.IsDevelopment())
                 statusCode: StatusCodes.Status502BadGateway);
         }
     });
+
+    // Dev-only: the stored Enable Banking responses of an analysis, checked against their SHA-256.
+    app.MapRawDataEndpoints();
 }
 
 app.UseHttpsRedirection();
