@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
@@ -44,6 +45,26 @@ public sealed class AzureBlobRawProviderDataStore(BlobServiceClient blobServiceC
 
     public Task DeleteIfExistsAsync(string key, CancellationToken cancellationToken = default) =>
         _container.GetBlobClient(key).DeleteIfExistsAsync(cancellationToken: cancellationToken);
+
+    public async IAsyncEnumerable<StoredRawData> ListAsync(
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        // Nothing has been stored yet in a fresh environment.
+        if (!await _container.ExistsAsync(cancellationToken))
+        {
+            yield break;
+        }
+
+        await foreach (var blob in _container.GetBlobsAsync(
+                           BlobTraits.None, BlobStates.None, prefix: null, cancellationToken))
+        {
+            // A blob without a timestamp cannot be aged, so it is never treated as an orphan.
+            if ((blob.Properties.CreatedOn ?? blob.Properties.LastModified) is { } createdOn)
+            {
+                yield return new StoredRawData(blob.Name, createdOn);
+            }
+        }
+    }
 
     // The AppHost creates the container on deployment; this covers a fresh emulator and other environments.
     private async Task EnsureContainerAsync(CancellationToken cancellationToken)

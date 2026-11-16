@@ -165,39 +165,6 @@ public sealed class BlobBackedAnalysisInputRepositoryTests : IAsyncLifetime
     private static bool Contains(byte[] haystack, byte[] needle) =>
         haystack.AsSpan().IndexOf(needle) >= 0;
 
-    public sealed class InMemoryRawProviderDataStore : IRawProviderDataStore
-    {
-        public Dictionary<string, BinaryData> Blobs { get; } = [];
-        public RequestFailedException? UploadFailure { get; set; }
-        public int UploadCount { get; private set; }
-
-        public Task UploadAsync(string key, BinaryData content, CancellationToken cancellationToken = default)
-        {
-            if (UploadFailure is not null)
-            {
-                return Task.FromException(UploadFailure);
-            }
-
-            // Mirrors the If-None-Match: * condition of the real store.
-            if (!Blobs.TryAdd(key, BinaryData.FromBytes(content.ToArray())))
-            {
-                return Task.FromException(new RequestFailedException(409, "BlobAlreadyExists"));
-            }
-
-            UploadCount++;
-            return Task.CompletedTask;
-        }
-
-        public Task<BinaryData?> DownloadAsync(string key, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Blobs.GetValueOrDefault(key));
-
-        public Task DeleteIfExistsAsync(string key, CancellationToken cancellationToken = default)
-        {
-            Blobs.Remove(key);
-            return Task.CompletedTask;
-        }
-    }
-
     private sealed class FailingSaveChangesInterceptor : SaveChangesInterceptor
     {
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(

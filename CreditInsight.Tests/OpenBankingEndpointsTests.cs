@@ -184,6 +184,8 @@ public sealed class OpenBankingEndpointsTests
             builder.UseSetting("EnableBanking:PrivateKeyPem", rsa.ExportPkcs8PrivateKeyPem());
             builder.UseSetting("EnableBanking:CallbackUrl", "https://localhost:7118/api/open-banking/callback");
             builder.UseSetting("ConnectionStrings:CreditInsight", "Server=localhost;Database=CreditInsight;Integrated Security=True");
+            // These tests have no blob storage; the cleanup is covered by RawDataOrphanCleanerTests.
+            builder.UseSetting("RawDataOrphanCleanup:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IEnableBankingApiClient>();

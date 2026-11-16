@@ -99,7 +99,10 @@ The raw provider data is stored only in blob storage: one write-once blob per an
 `raw-provider-responses` container, named `<analysisId>.json`. It holds the session response and every transaction
 page, grouped by account in retrieval order, each embedded exactly as Enable Banking returned it. The SQL row in
 `AnalysisInputs` records the provider, session ID, retrieval time and the blob key. The blob is written before the
-row, and deleted again if the row cannot be written.
+row, and deleted again if the row cannot be written. If the process stops between the two writes, the blob is left
+without a row; a background cleanup in the API deletes such orphans one minute after startup and then every
+24 hours, once they are older than an hour (`RawDataOrphanCleanup` in `appsettings.json`). Each run logs how many
+blobs it checked and deleted.
 
 To confirm the stored input for a run, query the local database (for example from Rider, on `localhost,1433`):
 

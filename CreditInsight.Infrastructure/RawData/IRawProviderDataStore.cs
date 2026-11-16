@@ -15,4 +15,10 @@ public interface IRawProviderDataStore
 
     /// <summary>Removes a document that has no analysis row, after the row could not be written.</summary>
     Task DeleteIfExistsAsync(string key, CancellationToken cancellationToken = default);
+
+    /// <summary>Lists every stored document, for orphan cleanup.</summary>
+    IAsyncEnumerable<StoredRawData> ListAsync(CancellationToken cancellationToken = default);
 }
+
+/// <summary>A stored raw data document and when it was written.</summary>
+public sealed record StoredRawData(string Key, DateTimeOffset CreatedOn);
