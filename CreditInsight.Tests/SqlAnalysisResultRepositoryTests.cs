@@ -2,6 +2,7 @@ using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
 using CreditInsight.Application.OpenBanking;
 using CreditInsight.Infrastructure.Persistence;
+using CreditInsight.Infrastructure.RawData;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -102,7 +103,8 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
         {
             AnalysisId = analysisId,
             ProviderName = "Enable Banking",
-            RetrievedAtUtc = DateTimeOffset.UnixEpoch
+            RetrievedAtUtc = DateTimeOffset.UnixEpoch,
+            RawDataSha256 = new byte[RawDataHash.Length]
         });
         await context.SaveChangesAsync();
         return analysisId;

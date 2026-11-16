@@ -37,6 +37,12 @@ namespace CreditInsight.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<byte[]>("RawDataSha256")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
                     b.Property<DateTimeOffset>("RetrievedAtUtc")
                         .HasColumnType("datetimeoffset");
 

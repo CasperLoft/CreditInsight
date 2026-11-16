@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Azure;
@@ -142,6 +143,46 @@ public sealed class BlobBackedAnalysisInputRepositoryTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<AnalysisInputPersistenceException>(() =>
             CreateRepository(CreateContext()).GetAsync(input.AnalysisId));
+    }
+
+    [Fact]
+    public async Task Store_KeepsTheSha256OfTheUploadedBlobWithTheRow()
+    {
+        var input = CreateInput(Guid.NewGuid(), [new RawProviderResponsePage("account-a", 0, "{}", RetrievedAtUtc)]);
+
+        await CreateRepository(CreateContext()).StoreAsync(input);
+
+        var row = await CreateContext().AnalysisInputs.SingleAsync();
+        var blob = _blobs.Blobs[RawDataBlobKey.For(input.AnalysisId)].ToArray();
+        Assert.Equal(SHA256.HashData(blob), row.RawDataSha256);
+    }
+
+    [Fact]
+    public async Task Get_WhenBlobWasChangedAfterStoring_ThrowsInsteadOfReturningIt()
+    {
+        var input = CreateInput(Guid.NewGuid(), [new RawProviderResponsePage("account-a", 0, "{\"amount\":\"100.00\"}", RetrievedAtUtc)]);
+        await CreateRepository(CreateContext()).StoreAsync(input);
+        var key = RawDataBlobKey.For(input.AnalysisId);
+        // Still a valid document for the same analysis, so only the hash can tell.
+        _blobs.Blobs[key] = BinaryData.FromString(_blobs.Blobs[key].ToString().Replace("100.00", "999.00"));
+
+        var exception = await Assert.ThrowsAsync<AnalysisInputPersistenceException>(() =>
+            CreateRepository(CreateContext()).GetAsync(input.AnalysisId));
+
+        Assert.Contains("changed after it was stored", exception.Message);
+    }
+
+    [Fact]
+    public async Task Get_WhenBlobWasReplacedByAnotherAnalysisBlob_ThrowsInsteadOfReturningIt()
+    {
+        var first = CreateInput(Guid.NewGuid(), [new RawProviderResponsePage("account-a", 0, "{\"n\":1}", RetrievedAtUtc)]);
+        var second = CreateInput(Guid.NewGuid(), [new RawProviderResponsePage("account-a", 0, "{\"n\":2}", RetrievedAtUtc)]);
+        await CreateRepository(CreateContext()).StoreAsync(first);
+        await CreateRepository(CreateContext()).StoreAsync(second);
+        _blobs.Blobs[RawDataBlobKey.For(first.AnalysisId)] = _blobs.Blobs[RawDataBlobKey.For(second.AnalysisId)];
+
+        await Assert.ThrowsAsync<AnalysisInputPersistenceException>(() =>
+            CreateRepository(CreateContext()).GetAsync(first.AnalysisId));
     }
 
     private CreditInsightDbContext CreateContext(params IInterceptor[] interceptors) =>

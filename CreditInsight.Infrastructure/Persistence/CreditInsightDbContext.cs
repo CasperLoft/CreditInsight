@@ -1,4 +1,5 @@
 using CreditInsight.Application.Analysis;
+using CreditInsight.Infrastructure.RawData;
 using Microsoft.EntityFrameworkCore;
 
 namespace CreditInsight.Infrastructure.Persistence;
@@ -21,6 +22,8 @@ public sealed class CreditInsightDbContext(DbContextOptions<CreditInsightDbConte
             entity.Property(x => x.ProviderName).HasMaxLength(100).IsRequired();
             entity.Property(x => x.ProviderSessionId).HasMaxLength(256);
             entity.Property(x => x.RetrievedAtUtc).IsRequired();
+            // SHA-256 of the blob as uploaded. Kept apart from the blob, so a changed blob is detected on read.
+            entity.Property(x => x.RawDataSha256).HasMaxLength(RawDataHash.Length).IsFixedLength().IsRequired();
         });
 
         // One result per stored input. The whole result is kept as JSON: for the POC it is only read back whole.
@@ -49,6 +52,7 @@ public sealed class AnalysisInputEntity
     public string ProviderName { get; set; } = null!;
     public string? ProviderSessionId { get; set; }
     public DateTimeOffset RetrievedAtUtc { get; set; }
+    public byte[] RawDataSha256 { get; set; } = null!;
 }
 
 public sealed class AnalysisResultEntity

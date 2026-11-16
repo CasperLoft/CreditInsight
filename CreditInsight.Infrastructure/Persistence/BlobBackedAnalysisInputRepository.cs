@@ -14,8 +14,10 @@ namespace CreditInsight.Infrastructure.Persistence;
 /// only copy of the raw data; its name is derived from the analysis ID (<see cref="RawDataBlobKey"/>).
 /// </summary>
 /// <remarks>
-/// The two stores share no transaction, so the blob is written first: a row then never points to a missing blob.
-/// If the row cannot be written, the blob is deleted again.
+/// <para>The two stores share no transaction, so the blob is written first: a row then never points to a missing blob.
+/// If the row cannot be written, the blob is deleted again.</para>
+/// <para>The row keeps the blob's SHA-256 (<see cref="RawDataHash"/>), and every read checks it, so raw data changed
+/// in blob storage after it was stored is never returned.</para>
 /// </remarks>
 public sealed class BlobBackedAnalysisInputRepository(
     CreditInsightDbContext dbContext,
@@ -28,11 +30,12 @@ public sealed class BlobBackedAnalysisInputRepository(
     public async Task StoreAsync(AnalysisInput analysisInput, CancellationToken cancellationToken = default)
     {
         var blobKey = RawDataBlobKey.For(analysisInput.AnalysisId);
+        var content = RawAnalysisInputDocument.Serialize(analysisInput);
 
         // Storage messages can contain account names and request details, so callers get a generic message.
         try
         {
-            await rawData.UploadAsync(blobKey, RawAnalysisInputDocument.Serialize(analysisInput), cancellationToken);
+            await rawData.UploadAsync(blobKey, content, cancellationToken);
         }
         catch (RequestFailedException exception)
         {
@@ -47,7 +50,9 @@ public sealed class BlobBackedAnalysisInputRepository(
                 AnalysisId = analysisInput.AnalysisId,
                 ProviderName = analysisInput.ProviderName,
                 ProviderSessionId = analysisInput.ProviderSessionId,
-                RetrievedAtUtc = analysisInput.RetrievedAtUtc
+                RetrievedAtUtc = analysisInput.RetrievedAtUtc,
+                // Hashed from the bytes that were uploaded, not re-serialized, so it matches the blob exactly.
+                RawDataSha256 = RawDataHash.Compute(content)
             });
             await dbContext.SaveChangesAsync(cancellationToken);
         }
@@ -69,13 +74,27 @@ public sealed class BlobBackedAnalysisInputRepository(
         try
         {
             // The row is what makes an analysis exist; a blob without one is an orphan awaiting cleanup.
-            if (!await dbContext.AnalysisInputs.AnyAsync(x => x.AnalysisId == analysisId, cancellationToken))
+            var expectedHash = await dbContext.AnalysisInputs
+                .Where(x => x.AnalysisId == analysisId)
+                .Select(x => x.RawDataSha256)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (expectedHash is null)
             {
                 return null;
             }
 
-            var content = await rawData.DownloadAsync(RawDataBlobKey.For(analysisId), cancellationToken)
+            var blobKey = RawDataBlobKey.For(analysisId);
+            var content = await rawData.DownloadAsync(blobKey, cancellationToken)
                 ?? throw new AnalysisInputPersistenceException($"{ReadFailed} Its raw data blob is missing.");
+            if (!RawDataHash.Matches(content, expectedHash))
+            {
+                logger.LogError(
+                    "Raw data blob {BlobKey} does not match the SHA-256 stored for analysis {AnalysisId}; it was changed after it was stored.",
+                    blobKey,
+                    analysisId);
+                throw new AnalysisInputPersistenceException($"{ReadFailed} Its raw data was changed after it was stored.");
+            }
+
             var input = RawAnalysisInputDocument.Deserialize(content);
 
             return input.AnalysisId == analysisId

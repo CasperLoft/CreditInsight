@@ -29,6 +29,13 @@ Aspire, configure those connection strings with user-secrets or environment vari
 the analyser yourself (`cd CreditInsight.Analyser && ./mvnw spring-boot:run`).
 Do not commit either the SQL password or a real connection string.
 
+### Read stored raw data
+
+In Development, `GET /dev/analyses/{analysisId}/raw` lists the Enable Banking responses stored for an analysis, with
+a link to each one (the session and every transaction page), served exactly as Enable Banking returned them. Each
+analysis row keeps the SHA-256 of its blob, and every read checks it: a blob changed in storage is refused rather
+than served. These endpoints are not mapped outside Development, because the API has no authentication yet.
+
 ### Reset local data
 
 The SQL Server and Azurite data volumes survive AppHost restarts. To remove all local POC data, stop the
