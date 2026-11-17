@@ -29,6 +29,39 @@ Aspire, configure those connection strings with user-secrets or environment vari
 the analyser yourself (`cd CreditInsight.Analyser && ./mvnw spring-boot:run`).
 Do not commit either the SQL password or a real connection string.
 
+### Read an analysis result
+
+The local Backoffice can retrieve a stored result using its analysis ID. This unauthenticated endpoint is mapped
+only in Development; use synthetic data locally and agree on authentication and access control before wider exposure.
+
+After starting the AppHost, open [Swagger UI](https://localhost:7118/swagger) in a browser. Expand
+`GET /api/analyses/{analysisId}/result`, select **Try it out**, enter an ID from a completed sandbox analysis,
+and select **Execute**. An unknown ID returns `404`. The UI is available only in Development.
+
+```http
+GET /api/analyses/3f2b8c1e-1111-4222-8333-444444444444/result
+Accept: application/json
+```
+
+An example `200 OK` response:
+
+```json
+{
+  "analysisId": "3f2b8c1e-1111-4222-8333-444444444444",
+  "status": "Completed",
+  "summary": { "transactionCount": 1, "currencyTotals": [{ "currency": "DKK", "totalInMinor": 1000, "totalOutMinor": 0 }] },
+  "flags": [{
+    "ruleId": "POSSIBLE_ACCOUNT_TRANSFER", "explanation": "Possible transfer.", "reason": "Matched transaction.",
+    "severity": "High", "transactionIds": ["ref-1"],
+    "transactionReferences": [{ "accountId": "account-1", "entryReference": "ref-1", "pageOrder": 0, "transactionIndex": 0 }]
+  }]
+}
+```
+
+Status and severity are strings. A missing result returns `404`, whether the analysis ID is unknown or its result
+has not been stored yet. A read failure returns a generic `500` problem response. Raw provider responses are not
+included. The endpoint is also described in `/openapi/v1.json` in Development.
+
 ### Read stored raw data
 
 In Development the API serves the Enable Banking responses stored for an analysis, so they can be read without a
@@ -71,8 +104,9 @@ The app refuses to start if `EnableBanking:ApplicationId`, its HTTPS callback UR
 1. Register a **Sandbox** application in the Enable Banking control panel. Whitelist this exact callback URL:
    `https://localhost:7118/api/open-banking/callback`.
 2. Save the downloaded private `.pem` file outside this repository and configure its absolute path with User Secrets above.
-3. Start everything with `dotnet run --project CreditInsight.AppHost`, then open this URL in a browser (replace the
-   bank with an ASPSP name valid for the selected country):
+3. Start everything with `dotnet run --project CreditInsight.AppHost`, then select **Start sandbox flow (DK, Nordea)**
+   on the API resource in the Aspire dashboard. Alternatively, open this URL in a browser (replace the bank with an
+   ASPSP name valid for the selected country):
 
    ```
    https://localhost:7118/api/open-banking/authorizations?country=DK&aspspName=Nordea
@@ -110,8 +144,8 @@ The response contains the analysis, not the raw provider data:
 
 `transactionReferences` point into the stored pages. When the provider gave a transaction no `entry_reference`, the
 reference has `"entryReference": null`, and the account, page and position identify it within the unchanged stored
-input. `transactionIds` lists only the entry references that exist. The analysis result is not stored: it is only
-in the response. The JSON payloads are never logged; logs carry the `analysisId`, counts and status codes.
+input. `transactionIds` lists only the entry references that exist. The analysis result is stored and can be retrieved
+through the result endpoint described above.
 
 The raw provider data is stored only in blob storage: one write-once blob per analysis in the
 `raw-provider-responses` container, named `<analysisId>.json`, so SQL stores no blob key. It holds the session response and every transaction

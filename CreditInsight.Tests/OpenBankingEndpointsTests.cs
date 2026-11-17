@@ -244,8 +244,12 @@ public sealed class OpenBankingEndpointsTests
             return Task.CompletedTask;
         }
 
+        public Exception? ReadFailure { get; set; }
+
         public Task<TransactionAnalysisResult?> GetAsync(Guid analysisId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_results.GetValueOrDefault(analysisId));
+            ReadFailure is not null
+                ? Task.FromException<TransactionAnalysisResult?>(ReadFailure)
+                : Task.FromResult(_results.GetValueOrDefault(analysisId));
     }
 
     public sealed class FakeTransactionAnalysisClient(List<string> callOrder) : ITransactionAnalysisClient

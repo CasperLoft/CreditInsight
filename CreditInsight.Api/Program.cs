@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using CreditInsight.Api.OpenBanking;
 using CreditInsight.Api.RawData;
 using CreditInsight.Application.Abstractions;
+using CreditInsight.Application.Analysis;
 using CreditInsight.Application.OpenBanking;
 using CreditInsight.Infrastructure;
 using CreditInsight.Infrastructure.EnableBanking;
@@ -29,6 +30,7 @@ app.Services.GetRequiredService<IEnableBankingJwtProvider>().GetToken();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.UseSwaggerUI(options => options.SwaggerEndpoint("/openapi/v1.json", "CreditInsight API v1"));
 
     // Dev-only smoke test: succeeds only if Enable Banking accepts our application ID and signed JWT.
     app.MapGet("/dev/enablebanking/application", async (
@@ -49,6 +51,33 @@ if (app.Environment.IsDevelopment())
 
     // Dev-only: the stored Enable Banking responses of an analysis, checked against their SHA-256.
     app.MapRawDataEndpoints();
+
+    // Results may contain financial information; this unauthenticated endpoint is for local development only.
+    app.MapGet("/api/analyses/{analysisId:guid}/result", async (
+        Guid analysisId, IAnalysisResultRepository repository, ILogger<Program> logger,
+        CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            var result = await repository.GetAsync(analysisId, cancellationToken);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Could not read result for analysis {AnalysisId}.", analysisId);
+            return Results.Problem("The analysis result could not be read.", statusCode: StatusCodes.Status500InternalServerError);
+        }
+    })
+        .WithName("GetAnalysisResult")
+        .WithSummary("Returns a stored analysis result.")
+        .WithDescription("Returns 404 if no result has been stored, including when analysis is not finished. Local development only.")
+        .Produces<TransactionAnalysisResult>()
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status500InternalServerError);
 }
 
 app.UseHttpsRedirection();
