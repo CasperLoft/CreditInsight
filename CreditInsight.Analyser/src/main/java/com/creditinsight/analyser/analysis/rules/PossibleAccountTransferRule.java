@@ -2,7 +2,6 @@ package com.creditinsight.analyser.analysis.rules;
 
 import com.creditinsight.analyser.analysis.model.AnalysisFlag;
 import com.creditinsight.analyser.analysis.model.Transaction;
-import com.creditinsight.analyser.analysis.model.TransactionReference;
 import java.util.List;
 import java.util.Locale;
 
@@ -28,7 +27,6 @@ public final class PossibleAccountTransferRule implements AnalysisRule {
         return new AnalysisFlag(CODE,
                 "The transaction description indicates a possible account transfer; review it.",
                 "Remittance information contains 'overførsel, konto nr' (case-insensitive).",
-                new TransactionReference(transaction.accountId(), transaction.entryReference(),
-                        transaction.pageIndex(), transaction.transactionIndex()));
+                transaction.transactionId());
     }
 }

@@ -1,23 +1,25 @@
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
+using CreditInsight.Application.Transactions;
 using Microsoft.Extensions.Logging;
 
 namespace CreditInsight.Application.OpenBanking;
 
 /// <summary>
 /// Runs the proof-of-concept pipeline for one completed bank authorization: retrieve the provider data, store it
-/// unaltered, send the stored input to the analysis service, then store the result. The steps run in that order,
-/// so the raw data is always stored before analysis is requested, a result is only returned once it is stored, and
-/// every step shares one analysis ID.
+/// unaltered, normalize it into transactions, send the transactions to the analysis service, then store the result.
+/// The steps run in that order, so the raw data is always stored before analysis is requested, a result is only
+/// returned once it is stored, and every step shares one analysis ID.
 /// </summary>
 /// <remarks>
-/// The pipeline is synchronous for the POC. Analysis takes the stored <see cref="AnalysisInput"/> as its only
+/// The pipeline is synchronous for the POC. Normalization takes the stored <see cref="AnalysisInput"/> as its only
 /// input, read back from storage rather than taken from memory, so it can move to a background worker later
-/// without changing retrieval or storage.
+/// without changing retrieval or storage. The analysis service never receives provider JSON.
 /// </remarks>
 public sealed class OpenBankingAnalysisOrchestrator(
     OpenBankingCallbackProcessor collector,
     IAnalysisInputRepository analysisInputs,
+    ITransactionNormalizer normalizer,
     ITransactionAnalysisClient analysisClient,
     IAnalysisResultRepository analysisResults,
     TimeProvider clock,
@@ -26,6 +28,7 @@ public sealed class OpenBankingAnalysisOrchestrator(
     /// <exception cref="OpenBankingAnalysisException">
     /// A step failed. It carries the analysis ID and, as its inner exception, the
     /// <see cref="EnableBankingApiException"/>, <see cref="AnalysisInputPersistenceException"/>,
+    /// <see cref="TransactionNormalizationException"/>,
     /// <see cref="TransactionAnalysisException"/> or <see cref="AnalysisResultPersistenceException"/> that caused it.
     /// </exception>
     public async Task<TransactionAnalysisResult> RunAsync(
@@ -65,10 +68,25 @@ public sealed class OpenBankingAnalysisOrchestrator(
             input.RawProviderResponsePages.Select(page => page.AccountId).Distinct().Count(),
             input.RawProviderResponsePages.Count);
 
+        // Normalized from the stored input, never from memory, so the same stored blob always gives the same
+        // transactions and IDs.
+        IReadOnlyList<Transaction> transactions;
+        try
+        {
+            transactions = normalizer.Normalize(input);
+        }
+        catch (TransactionNormalizationException exception)
+        {
+            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
+        }
+
+        logger.LogInformation("Normalized {TransactionCount} transactions for {AnalysisId}.",
+            transactions.Count, analysisId);
+
         TransactionAnalysisResult result;
         try
         {
-            result = await analysisClient.AnalyseAsync(input, cancellationToken);
+            result = await analysisClient.AnalyseAsync(analysisId, transactions, cancellationToken);
         }
         catch (TransactionAnalysisException exception)
         {

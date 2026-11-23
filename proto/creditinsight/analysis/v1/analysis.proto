@@ -19,25 +19,45 @@ service TransactionAnalysisService {
   rpc AnalyseTransactions (AnalysisRequest) returns (AnalysisResult);
 }
 
-// The persisted analysis input, passed on unaltered. The Analyser parses the provider JSON itself.
+// The normalized transactions of one analysis. .NET parses the provider data, so the Analyser never sees provider
+// JSON or provider pagination.
 message AnalysisRequest {
   // The analysisId of the persisted analysis input, as a UUID string.
   string analysis_id = 1;
-  // Selects how the Analyser parses the JSON, e.g. "Enable Banking".
-  string provider_name = 2;
-  // The provider's session response, exactly as received.
-  string provider_session_json = 3;
-  // Every transaction response page for every account, exactly as received.
-  repeated ProviderResponsePage provider_response_pages = 4;
+  // Removed: the Analyser no longer parses provider data and does not depend on the provider.
+  reserved 2, 3, 4;
+  reserved "provider_name", "provider_session_json", "provider_response_pages";
+  repeated Transaction transactions = 5;
 }
 
-// One complete, paginated HTTP response from the provider for an account.
-// This is not an individual bank transaction.
-message ProviderResponsePage {
-  string account_id = 1;
-  // Zero-based position of the page within its account.
-  int32 page_order = 2;
-  string raw_json = 3;
+// One bank transaction, normalized and provider-neutral.
+message Transaction {
+  // Stable ID of the transaction, as a UUID string. Flags refer to transactions by this ID.
+  string transaction_id = 1;
+  string account_id = 2;
+  // Absolute amount in minor units of `currency`. The sign is in `direction`.
+  int64 amount_minor = 3;
+  // ISO 4217 currency code.
+  string currency = 4;
+  TransactionDirection direction = 5;
+  // ISO 8601 dates (yyyy-MM-dd). Absent when the bank did not supply them.
+  optional string booking_date = 6;
+  optional string transaction_date = 7;
+  optional string value_date = 8;
+  // Name of the other party, when known.
+  optional string counterparty = 9;
+  // Free-text description lines from the bank, in their original order.
+  repeated string remittance_information = 10;
+  // The bank's own reference, when it supplies one.
+  optional string entry_reference = 11;
+}
+
+enum TransactionDirection {
+  TRANSACTION_DIRECTION_UNSPECIFIED = 0;
+  // Money into the account.
+  TRANSACTION_DIRECTION_CREDIT = 1;
+  // Money out of the account.
+  TRANSACTION_DIRECTION_DEBIT = 2;
 }
 
 message AnalysisResult {
@@ -75,17 +95,12 @@ message AnalysisFlag {
   // Human-readable explanation of why the flag was raised.
   string explanation = 2;
   FlagSeverity severity = 3;
-  // Legacy provider entry references, when available. Use transaction_references for complete traceability.
+  // The `transaction_id`s of the transactions that caused the flag.
   repeated string transaction_ids = 4;
   string reason = 5;
-  repeated TransactionReference transaction_references = 6;
-}
-
-message TransactionReference {
-  string account_id = 1;
-  optional string entry_reference = 2;
-  int32 page_order = 3;
-  int32 transaction_index = 4;
+  // Removed: flags refer to transactions by transaction_id only, never by provider page position.
+  reserved 6;
+  reserved "transaction_references";
 }
 
 enum FlagSeverity {

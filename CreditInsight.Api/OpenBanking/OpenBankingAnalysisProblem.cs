@@ -22,6 +22,10 @@ internal static class OpenBankingAnalysisProblem
                 exception.InputStored
                     ? "Could not read the stored bank data back for analysis."
                     : "Could not store the bank data. Please try again."),
+            // The message names the invalid field but never a value, yet it still stays out of the response.
+            TransactionNormalizationException => LogAndDescribe(
+                logger, exception, "normalization failure",
+                StatusCodes.Status502BadGateway, "The bank data could not be processed."),
             TransactionAnalysisException analysis => LogAndDescribe(
                 logger, exception, $"analysis failure {analysis.Failure}",
                 analysis.Failure switch

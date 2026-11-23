@@ -5,8 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisStatus;
-import com.creditinsight.analysis.v1.ProviderResponsePage;
+import com.creditinsight.analysis.v1.Transaction;
 import com.creditinsight.analysis.v1.TransactionAnalysisServiceGrpc;
+import com.creditinsight.analysis.v1.TransactionDirection;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Status;
@@ -20,21 +21,20 @@ class RealAnalysisGrpcTests {
     @LocalGrpcServerPort private int port;
 
     @Test
-    void analysesPagesAndReturnsStructuredReferences() {
+    void analysesTransactionsAndFlagsThemByTransactionId() {
         ManagedChannel channel = ManagedChannelBuilder.forAddress("localhost", port).usePlaintext().build();
         try {
             var client = TransactionAnalysisServiceGrpc.newBlockingStub(channel);
-            var request = request().addProviderResponsePages(page("a", 4, """
-                    {"transactions":[
-                      {"entry_reference":"ref-1","transaction_amount":{"amount":"5.00","currency":"DKK"},
-                       "credit_debit_indicator":"DBIT","remittance_information":["Overførsel, konto nr. 123"]},
-                      {"transaction_amount":{"amount":"1","currency":"DKK"},"credit_debit_indicator":"DBIT",
-                       "remittance_information":["OVERFØRSEL, KONTO NR. 456"]},
-                      {"transaction_amount":{"amount":"2","currency":"DKK"},"credit_debit_indicator":"CRDT",
-                       "remittance_information":["Shop"]}]}"""))
-                    .addProviderResponsePages(page("b", 0, "{\"transactions\":[]}"))
+            var request = request()
+                    .addTransactions(transaction("tx-1").setEntryReference("ref-1")
+                            .addRemittanceInformation("Overførsel, konto nr. 123"))
+                    .addTransactions(transaction("tx-2").addRemittanceInformation("OVERFØRSEL, KONTO NR. 456"))
+                    .addTransactions(transaction("tx-3").setDirection(TransactionDirection.TRANSACTION_DIRECTION_CREDIT)
+                            .addRemittanceInformation("Shop"))
                     .build();
+
             var result = client.analyseTransactions(request);
+
             assertThat(result.getAnalysisId()).isEqualTo("analysis-1");
             assertThat(result.getStatus()).isEqualTo(AnalysisStatus.ANALYSIS_STATUS_COMPLETED);
             assertThat(result.getSummary().getTransactionCount()).isEqualTo(3);
@@ -44,26 +44,27 @@ class RealAnalysisGrpcTests {
             assertThat(first.getRuleId()).isEqualTo("POSSIBLE_ACCOUNT_TRANSFER");
             assertThat(first.getExplanation()).isNotBlank();
             assertThat(first.getReason()).contains("overførsel, konto nr");
-            assertThat(first.getTransactionIdsList()).containsExactly("ref-1");
-            assertThat(first.getTransactionReferences(0).getPageOrder()).isEqualTo(4);
-            assertThat(first.getTransactionReferences(0).getAccountId()).isEqualTo("a");
-            assertThat(first.getTransactionReferences(0).getEntryReference()).isEqualTo("ref-1");
-            var fallback = result.getFlags(1);
-            assertThat(fallback.getTransactionIdsList()).isEmpty();
-            assertThat(fallback.getTransactionReferences(0).hasEntryReference()).isFalse();
-            assertThat(fallback.getTransactionReferences(0).getTransactionIndex()).isEqualTo(1);
+            assertThat(first.getTransactionIdsList()).containsExactly("tx-1");
+            // A transaction without a bank reference is flagged the same way, by its ID.
+            assertThat(result.getFlags(1).getTransactionIdsList()).containsExactly("tx-2");
             assertThat(client.analyseTransactions(request().build()).getFlagsCount()).isZero();
         } finally { channel.shutdownNow(); }
     }
 
     @Test
-    void rejectsUnsupportedProviderAndMalformedPages() {
+    void rejectsInvalidTransactionsWithoutEchoingTheirValues() {
         ManagedChannel channel = ManagedChannelBuilder.forAddress("localhost", port).usePlaintext().build();
         try {
             var client = TransactionAnalysisServiceGrpc.newBlockingStub(channel);
-            assertInvalid(() -> client.analyseTransactions(request().setProviderName("Other").build()));
-            assertInvalid(() -> client.analyseTransactions(request().addProviderResponsePages(page("a", 0, "{secret")).build()));
-            assertInvalid(() -> client.analyseTransactions(request().addProviderResponsePages(page("a", -1, "{}" )).build()));
+            assertInvalid(() -> client.analyseTransactions(request().addTransactions(transaction("").build()).build()));
+            assertInvalid(() -> client.analyseTransactions(request()
+                    .addTransactions(transaction("tx-1").setAccountId(" ")).build()));
+            assertInvalid(() -> client.analyseTransactions(request()
+                    .addTransactions(transaction("tx-1").setAmountMinor(-1)).build()));
+            assertInvalid(() -> client.analyseTransactions(request()
+                    .addTransactions(transaction("tx-1").clearDirection()).build()));
+            assertInvalid(() -> client.analyseTransactions(request()
+                    .addTransactions(transaction("tx-1").setBookingDate("secret")).build()));
         } finally { channel.shutdownNow(); }
     }
 
@@ -75,10 +76,11 @@ class RealAnalysisGrpcTests {
     }
 
     private static AnalysisRequest.Builder request() {
-        return AnalysisRequest.newBuilder().setAnalysisId("analysis-1").setProviderName("Enable Banking");
+        return AnalysisRequest.newBuilder().setAnalysisId("analysis-1");
     }
 
-    private static ProviderResponsePage page(String account, int order, String json) {
-        return ProviderResponsePage.newBuilder().setAccountId(account).setPageOrder(order).setRawJson(json).build();
+    private static Transaction.Builder transaction(String id) {
+        return Transaction.newBuilder().setTransactionId(id).setAccountId("account-1").setAmountMinor(500)
+                .setCurrency("DKK").setDirection(TransactionDirection.TRANSACTION_DIRECTION_DEBIT);
     }
 }

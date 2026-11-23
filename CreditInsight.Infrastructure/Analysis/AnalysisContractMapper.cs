@@ -1,6 +1,7 @@
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
-using CreditInsight.Application.OpenBanking;
+using CreditInsight.Application.Transactions;
+using System.Globalization;
 using Proto = CreditInsight.Analysis.V1;
 
 namespace CreditInsight.Infrastructure.Analysis;
@@ -11,21 +12,37 @@ namespace CreditInsight.Infrastructure.Analysis;
 /// </summary>
 internal static class AnalysisContractMapper
 {
-    public static Proto.AnalysisRequest ToContract(AnalysisInput input) => new()
+    public static Proto.AnalysisRequest ToContract(Guid analysisId, IReadOnlyList<Transaction> transactions) => new()
     {
-        AnalysisId = input.AnalysisId.ToString(),
-        ProviderName = input.ProviderName,
-        ProviderSessionJson = input.RawProviderSessionJson,
-        ProviderResponsePages =
-        {
-            input.RawProviderResponsePages.Select(page => new Proto.ProviderResponsePage
-            {
-                AccountId = page.AccountId,
-                PageOrder = page.PageOrder,
-                RawJson = page.RawJson
-            })
-        }
+        AnalysisId = analysisId.ToString(),
+        Transactions = { transactions.Select(ToContract) }
     };
+
+    // Provenance is audit-only and deliberately has no field in the contract.
+    private static Proto.Transaction ToContract(Transaction transaction)
+    {
+        var contract = new Proto.Transaction
+        {
+            TransactionId = transaction.TransactionId.ToString(),
+            AccountId = transaction.AccountId,
+            AmountMinor = transaction.AmountMinor,
+            Currency = transaction.Currency,
+            Direction = transaction.Direction == TransactionDirection.Credit
+                ? Proto.TransactionDirection.Credit
+                : Proto.TransactionDirection.Debit,
+            RemittanceInformation = { transaction.RemittanceInformation }
+        };
+
+        // Optional proto3 strings throw on null, so an absent value is simply left unset.
+        if (transaction.BookingDate is { } bookingDate) contract.BookingDate = FormatDate(bookingDate);
+        if (transaction.TransactionDate is { } transactionDate) contract.TransactionDate = FormatDate(transactionDate);
+        if (transaction.ValueDate is { } valueDate) contract.ValueDate = FormatDate(valueDate);
+        if (transaction.Counterparty is not null) contract.Counterparty = transaction.Counterparty;
+        if (transaction.EntryReference is not null) contract.EntryReference = transaction.EntryReference;
+        return contract;
+    }
+
+    private static string FormatDate(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     public static TransactionAnalysisResult FromContract(Proto.AnalysisResult result)
     {
@@ -45,16 +62,15 @@ internal static class AnalysisContractMapper
                 flag.Explanation,
                 flag.Reason,
                 FromContract(flag.Severity),
-                flag.TransactionIds.ToList(),
-                flag.TransactionReferences.Select(FromContract).ToList())).ToList());
+                flag.TransactionIds.Select(ParseTransactionId).ToList())).ToList());
     }
 
-    // entry_reference is proto3 `optional`, so an absent value stays null instead of becoming "".
-    private static TransactionReference FromContract(Proto.TransactionReference reference) => new(
-        reference.AccountId,
-        reference.HasEntryReference ? reference.EntryReference : null,
-        reference.PageOrder,
-        reference.TransactionIndex);
+    private static Guid ParseTransactionId(string transactionId) =>
+        Guid.TryParse(transactionId, out var id)
+            ? id
+            : throw new TransactionAnalysisException(
+                TransactionAnalysisFailure.InvalidResponse,
+                "The analysis service returned a flag with an invalid transaction ID.");
 
     // An unset message field arrives as null.
     private static AnalysisSummary FromContract(Proto.AnalysisSummary? summary) => summary is null
