@@ -26,6 +26,9 @@ internal static class OpenBankingAnalysisProblem
             TransactionNormalizationException => LogAndDescribe(
                 logger, exception, "normalization failure",
                 StatusCodes.Status502BadGateway, "The bank data could not be processed."),
+            TransactionPersistenceException => LogAndDescribe(
+                logger, exception, "transaction database failure",
+                StatusCodes.Status503ServiceUnavailable, "Could not store the transactions. Please try again."),
             TransactionAnalysisException analysis => LogAndDescribe(
                 logger, exception, $"analysis failure {analysis.Failure}",
                 analysis.Failure switch

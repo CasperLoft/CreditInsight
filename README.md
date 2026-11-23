@@ -120,7 +120,7 @@ callback, and `OpenBankingAnalysisOrchestrator` runs these steps, synchronously 
    not an individual bank transaction.
 3. Stores the session and every page unaltered as one analysis input, keyed by `analysisId`.
 4. Reads the stored input back and normalizes it in .NET (`EnableBankingTransactionNormalizer`) into provider-neutral
-   transactions.
+   transactions, then stores them as one row each in the `Transactions` table before analysis is requested.
 5. Sends those transactions to the analyser over gRPC and returns its result. The analyser never receives provider
    JSON or page positions.
 
@@ -141,15 +141,17 @@ The response contains the analysis, not the raw provider data:
 }
 ```
 
-`transactionIds` are the stable IDs of the normalized transactions. The ID is derived from the analysis, the
+`transactionIds` are the stable IDs of rows in the `Transactions` table. The ID is derived from the analysis, the
 account and the bank's `entry_reference`, so normalizing the same stored input again gives the same IDs. A transaction
 without a reference, or one that repeats a reference already seen in the same account, gets an ID derived from its
 position in the stored input instead. The analysis result is stored and can be retrieved through the result endpoint
 described above.
 
-Each transaction has one amount in minor units (absolute, with a direction of credit or debit), currency, dates,
-counterparty, description and `EntryReference`. Duplicates across pages (the same `entry_reference` in an account, or
-identical content without one) are logged as warnings during normalization and both transactions are kept.
+Each `Transactions` row has one amount in minor units (absolute, with a `Direction` of `Credit` or `Debit`), currency,
+dates, counterparty, description and `EntryReference`. The `Source*` columns (`SourceAccountId`, `SourcePageOrder`,
+`SourceIndex`) point into the raw blob for audit only: they are never sent to the analyser and never appear in a flag.
+Duplicates across pages (the same `entry_reference` in an account, or identical content without one) are logged as
+warnings during normalization and both rows are kept.
 
 The raw provider data is stored only in blob storage: one write-once blob per analysis in the
 `raw-provider-responses` container, named `<analysisId>.json`, so SQL stores no blob key. It holds the session response and every transaction
@@ -182,6 +184,7 @@ messages or the analyser's error text.
 | The input could not be stored | 503 | `false` |
 | The stored input could not be read back for analysis | 503 | `true` |
 | The stored input could not be normalized (malformed provider data) | 502 | `true` |
+| The normalized transactions could not be stored | 503 | `true` |
 | The analyser is unreachable | 503 | `true` |
 | The analyser did not answer within `AnalysisService:TimeoutSeconds` | 504 | `true` |
 | The analyser rejected the input or failed | 502 | `true` |

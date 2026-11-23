@@ -7,9 +7,9 @@ namespace CreditInsight.Application.OpenBanking;
 
 /// <summary>
 /// Runs the proof-of-concept pipeline for one completed bank authorization: retrieve the provider data, store it
-/// unaltered, normalize it into transactions, send the transactions to the analysis service, then store the result.
-/// The steps run in that order, so the raw data is always stored before analysis is requested, a result is only
-/// returned once it is stored, and every step shares one analysis ID.
+/// unaltered, normalize it into transactions and store those, send the transactions to the analysis service, then
+/// store the result. The steps run in that order, so the raw data and the normalized transactions are always stored
+/// before analysis is requested, a result is only returned once it is stored, and every step shares one analysis ID.
 /// </summary>
 /// <remarks>
 /// The pipeline is synchronous for the POC. Normalization takes the stored <see cref="AnalysisInput"/> as its only
@@ -20,6 +20,7 @@ public sealed class OpenBankingAnalysisOrchestrator(
     OpenBankingCallbackProcessor collector,
     IAnalysisInputRepository analysisInputs,
     ITransactionNormalizer normalizer,
+    ITransactionRepository transactionRepository,
     ITransactionAnalysisClient analysisClient,
     IAnalysisResultRepository analysisResults,
     TimeProvider clock,
@@ -28,7 +29,7 @@ public sealed class OpenBankingAnalysisOrchestrator(
     /// <exception cref="OpenBankingAnalysisException">
     /// A step failed. It carries the analysis ID and, as its inner exception, the
     /// <see cref="EnableBankingApiException"/>, <see cref="AnalysisInputPersistenceException"/>,
-    /// <see cref="TransactionNormalizationException"/>,
+    /// <see cref="TransactionNormalizationException"/>, <see cref="TransactionPersistenceException"/>,
     /// <see cref="TransactionAnalysisException"/> or <see cref="AnalysisResultPersistenceException"/> that caused it.
     /// </exception>
     public async Task<TransactionAnalysisResult> RunAsync(
@@ -69,18 +70,19 @@ public sealed class OpenBankingAnalysisOrchestrator(
             input.RawProviderResponsePages.Count);
 
         // Normalized from the stored input, never from memory, so the same stored blob always gives the same
-        // transactions and IDs.
+        // transactions and IDs. They are stored before analysis is requested.
         IReadOnlyList<Transaction> transactions;
         try
         {
             transactions = normalizer.Normalize(input);
+            await transactionRepository.StoreAsync(analysisId, transactions, cancellationToken);
         }
-        catch (TransactionNormalizationException exception)
+        catch (Exception exception) when (exception is TransactionNormalizationException or TransactionPersistenceException)
         {
             throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
         }
 
-        logger.LogInformation("Normalized {TransactionCount} transactions for {AnalysisId}.",
+        logger.LogInformation("Stored {TransactionCount} normalized transactions for {AnalysisId}.",
             transactions.Count, analysisId);
 
         TransactionAnalysisResult result;

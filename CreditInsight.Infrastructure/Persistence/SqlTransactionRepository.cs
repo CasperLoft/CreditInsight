@@ -1,0 +1,47 @@
+using System.Data.Common;
+using CreditInsight.Application.Abstractions;
+using CreditInsight.Application.Transactions;
+using Microsoft.EntityFrameworkCore;
+
+namespace CreditInsight.Infrastructure.Persistence;
+
+/// <summary>Stores one row per normalized transaction, in a single save, so an analysis has all of its rows or none.</summary>
+public sealed class SqlTransactionRepository(CreditInsightDbContext dbContext) : ITransactionRepository
+{
+    public async Task StoreAsync(
+        Guid analysisId,
+        IReadOnlyList<Transaction> transactions,
+        CancellationToken cancellationToken = default)
+    {
+        dbContext.Transactions.AddRange(transactions.Select(transaction => new TransactionEntity
+        {
+            TransactionId = transaction.TransactionId,
+            AnalysisId = analysisId,
+            AccountId = transaction.AccountId,
+            EntryReference = transaction.EntryReference,
+            AmountMinor = transaction.AmountMinor,
+            Currency = transaction.Currency,
+            Direction = transaction.Direction,
+            BookingDate = transaction.BookingDate,
+            TransactionDate = transaction.TransactionDate,
+            ValueDate = transaction.ValueDate,
+            Counterparty = transaction.Counterparty,
+            Description = transaction.RemittanceInformation.Count == 0
+                ? null
+                : string.Join('\n', transaction.RemittanceInformation),
+            SourceAccountId = transaction.Provenance.AccountId,
+            SourcePageOrder = transaction.Provenance.PageOrder,
+            SourceIndex = transaction.Provenance.Index
+        }));
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        // Database messages can contain server names and statement details, so callers get a generic message.
+        catch (Exception exception) when (exception is DbUpdateException or DbException)
+        {
+            throw new TransactionPersistenceException("The transactions could not be stored.", exception);
+        }
+    }
+}

@@ -17,7 +17,7 @@ namespace CreditInsight.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.5")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -73,6 +73,70 @@ namespace CreditInsight.Infrastructure.Persistence.Migrations
                     b.ToTable("AnalysisResults", (string)null);
                 });
 
+            modelBuilder.Entity("CreditInsight.Infrastructure.Persistence.TransactionEntity", b =>
+                {
+                    b.Property<Guid>("TransactionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AccountId")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<long>("AmountMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("AnalysisId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("BookingDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Counterparty")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Direction")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("EntryReference")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("SourceAccountId")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<int>("SourceIndex")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SourcePageOrder")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("TransactionDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValueDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("TransactionId");
+
+                    b.HasIndex("AnalysisId");
+
+                    b.ToTable("Transactions", (string)null);
+                });
+
             modelBuilder.Entity("CreditInsight.Infrastructure.Persistence.AnalysisResultEntity", b =>
                 {
                     b.HasOne("CreditInsight.Infrastructure.Persistence.AnalysisInputEntity", "AnalysisInput")
@@ -82,6 +146,15 @@ namespace CreditInsight.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("AnalysisInput");
+                });
+
+            modelBuilder.Entity("CreditInsight.Infrastructure.Persistence.TransactionEntity", b =>
+                {
+                    b.HasOne("CreditInsight.Infrastructure.Persistence.AnalysisInputEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AnalysisId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

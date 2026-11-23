@@ -1,4 +1,5 @@
 using CreditInsight.Application.Analysis;
+using CreditInsight.Application.Transactions;
 using CreditInsight.Infrastructure.RawData;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,9 +11,37 @@ public sealed class CreditInsightDbContext(DbContextOptions<CreditInsightDbConte
 
     public DbSet<AnalysisResultEntity> AnalysisResults => Set<AnalysisResultEntity>();
 
+    public DbSet<TransactionEntity> Transactions => Set<TransactionEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var usesSqlServer = Database.IsSqlServer();
+
+        // One row per normalized transaction. The Source* columns point into the raw blob for audit only; nothing
+        // downstream (Analyser, flags) may use them.
+        modelBuilder.Entity<TransactionEntity>(entity =>
+        {
+            entity.ToTable("Transactions");
+            entity.HasKey(x => x.TransactionId);
+            entity.Property(x => x.TransactionId).ValueGeneratedNever();
+            entity.Property(x => x.AccountId).HasMaxLength(256).IsRequired();
+            entity.Property(x => x.EntryReference).HasMaxLength(256);
+            entity.Property(x => x.AmountMinor).IsRequired();
+            entity.Property(x => x.Currency).HasMaxLength(8).IsRequired();
+            entity.Property(x => x.Direction).HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(x => x.Counterparty).HasMaxLength(512);
+            var description = entity.Property(x => x.Description);
+            if (usesSqlServer)
+            {
+                description.HasColumnType("nvarchar(max)");
+            }
+            entity.Property(x => x.SourceAccountId).HasMaxLength(256).IsRequired();
+            entity.HasIndex(x => x.AnalysisId);
+            entity.HasOne<AnalysisInputEntity>()
+                .WithMany()
+                .HasForeignKey(x => x.AnalysisId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
 
         // The raw provider data lives only in blob storage, in the blob named after AnalysisId.
         modelBuilder.Entity<AnalysisInputEntity>(entity =>
@@ -53,6 +82,25 @@ public sealed class AnalysisInputEntity
     public string? ProviderSessionId { get; set; }
     public DateTimeOffset RetrievedAtUtc { get; set; }
     public byte[] RawDataSha256 { get; set; } = null!;
+}
+
+public sealed class TransactionEntity
+{
+    public Guid TransactionId { get; set; }
+    public Guid AnalysisId { get; set; }
+    public string AccountId { get; set; } = null!;
+    public string? EntryReference { get; set; }
+    public long AmountMinor { get; set; }
+    public string Currency { get; set; } = null!;
+    public TransactionDirection Direction { get; set; }
+    public DateOnly? BookingDate { get; set; }
+    public DateOnly? TransactionDate { get; set; }
+    public DateOnly? ValueDate { get; set; }
+    public string? Counterparty { get; set; }
+    public string? Description { get; set; }
+    public string SourceAccountId { get; set; } = null!;
+    public int SourcePageOrder { get; set; }
+    public int SourceIndex { get; set; }
 }
 
 public sealed class AnalysisResultEntity

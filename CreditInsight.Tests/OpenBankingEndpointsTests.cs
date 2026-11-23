@@ -25,7 +25,7 @@ public sealed class OpenBankingEndpointsTests
         "{\"transactions\":[{\"transaction_amount\":{\"amount\":\"5.00\",\"currency\":\"DKK\"},\"credit_debit_indicator\":\"CRDT\"}]}";
 
     [Fact]
-    public async Task Callback_StoresRawDataBeforeAnalysingAndStoresResultBeforeReturningIt()
+    public async Task Callback_StoresRawDataAndTransactionsBeforeAnalysingAndStoresResultBeforeReturningIt()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -48,10 +48,13 @@ public sealed class OpenBankingEndpointsTests
         Assert.Collection(stored.RawProviderResponsePages,
             page => Assert.Equal(("account-1", 0, FirstPageJson), (page.AccountId, page.PageOrder, page.RawJson)),
             page => Assert.Equal(("account-1", 1, SecondPageJson), (page.AccountId, page.PageOrder, page.RawJson)));
-        Assert.Equal(["store", "analyse", "store-result"], factory.CallOrder);
+        Assert.Equal(["store", "store-transactions", "analyse", "store-result"], factory.CallOrder);
         Assert.Same(factory.Analyser.Returned, await factory.AnalysisResults.GetAsync(analysisId));
 
-        // The analyser gets the normalized transactions, and nothing of the provider JSON.
+        // The analyser gets the normalized transactions that were stored, and nothing of the provider JSON.
+        var storedTransactions = Assert.Single(factory.Transactions.Stored);
+        Assert.Equal(analysisId, storedTransactions.AnalysisId);
+        Assert.Equal(factory.Analyser.ReceivedTransactions, storedTransactions.Transactions);
         Assert.Collection(factory.Analyser.ReceivedTransactions!,
             first =>
             {
@@ -149,7 +152,22 @@ public sealed class OpenBankingEndpointsTests
         var analysisId = Guid.Parse(problem.GetProperty("analysisId").GetString()!);
         Assert.True(problem.GetProperty("inputStored").GetBoolean());
         Assert.NotNull(await factory.AnalysisInputs.GetAsync(analysisId));
-        Assert.Equal(["store", "analyse"], factory.CallOrder);
+        Assert.Equal(["store", "store-transactions", "analyse"], factory.CallOrder);
+    }
+
+    [Fact]
+    public async Task Callback_WhenTransactionStorageFails_ReturnsServiceUnavailableAndDoesNotAnalyse()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        factory.Transactions.Failure = new TransactionPersistenceException(
+            "The transactions could not be stored.", new Exception("Server=db-host;Password=secret"));
+
+        var (status, body, problem) = await CompleteAuthorizationAsync(factory);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.DoesNotContain("db-host", body);
+        Assert.True(problem.GetProperty("inputStored").GetBoolean());
+        Assert.Null(factory.Analyser.ReceivedTransactions);
     }
 
     [Fact]
@@ -163,8 +181,9 @@ public sealed class OpenBankingEndpointsTests
 
         Assert.Equal(HttpStatusCode.BadGateway, status);
         Assert.DoesNotContain("secret", body);
-        // The raw data is kept so the failure can be investigated, but nothing is analysed after it.
+        // The raw data is kept so the failure can be investigated, but nothing is stored or analysed after it.
         Assert.True(problem.GetProperty("inputStored").GetBoolean());
+        Assert.Empty(factory.Transactions.Stored);
         Assert.Null(factory.Analyser.ReceivedTransactions);
         Assert.Equal(["store"], factory.CallOrder);
     }
@@ -195,12 +214,14 @@ public sealed class OpenBankingEndpointsTests
         public List<string> CallOrder { get; } = [];
         public FakeEnableBankingClient Provider { get; } = new();
         public InMemoryAnalysisInputRepository AnalysisInputs { get; }
+        public InMemoryTransactionRepository Transactions { get; }
         public FakeTransactionAnalysisClient Analyser { get; }
         public InMemoryAnalysisResultRepository AnalysisResults { get; }
 
         public OpenBankingWebApplicationFactory()
         {
             AnalysisInputs = new InMemoryAnalysisInputRepository(CallOrder);
+            Transactions = new InMemoryTransactionRepository(CallOrder);
             Analyser = new FakeTransactionAnalysisClient(CallOrder);
             AnalysisResults = new InMemoryAnalysisResultRepository(CallOrder);
         }
@@ -221,6 +242,8 @@ public sealed class OpenBankingEndpointsTests
                 services.AddSingleton<IEnableBankingApiClient>(Provider);
                 services.RemoveAll<IAnalysisInputRepository>();
                 services.AddSingleton<IAnalysisInputRepository>(AnalysisInputs);
+                services.RemoveAll<ITransactionRepository>();
+                services.AddSingleton<ITransactionRepository>(Transactions);
                 services.RemoveAll<ITransactionAnalysisClient>();
                 services.AddSingleton<ITransactionAnalysisClient>(Analyser);
                 services.RemoveAll<IAnalysisResultRepository>();
@@ -279,6 +302,28 @@ public sealed class OpenBankingEndpointsTests
             ReadFailure is not null
                 ? Task.FromException<TransactionAnalysisResult?>(ReadFailure)
                 : Task.FromResult(_results.GetValueOrDefault(analysisId));
+    }
+
+    public sealed class InMemoryTransactionRepository(List<string> callOrder) : ITransactionRepository
+    {
+        public List<(Guid AnalysisId, IReadOnlyList<Transaction> Transactions)> Stored { get; } = [];
+
+        public Exception? Failure { get; set; }
+
+        public Task StoreAsync(
+            Guid analysisId,
+            IReadOnlyList<Transaction> transactions,
+            CancellationToken cancellationToken = default)
+        {
+            if (Failure is not null)
+            {
+                return Task.FromException(Failure);
+            }
+
+            Stored.Add((analysisId, transactions));
+            callOrder.Add("store-transactions");
+            return Task.CompletedTask;
+        }
     }
 
     public sealed class FakeTransactionAnalysisClient(List<string> callOrder) : ITransactionAnalysisClient
