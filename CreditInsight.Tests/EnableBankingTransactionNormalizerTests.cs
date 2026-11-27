@@ -2,6 +2,7 @@ using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.OpenBanking;
 using CreditInsight.Application.Transactions;
 using CreditInsight.Infrastructure.EnableBanking;
+using CreditInsight.Infrastructure.Persistence;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -118,7 +119,6 @@ public sealed class EnableBankingTransactionNormalizerTests
     [Theory]
     [InlineData("DKK", "1.234")]
     [InlineData("JPY", "1.5")]
-    [InlineData("DKK", "-5")]
     [InlineData("DKK", "99999999999999999999")]
     public void RejectsAmountsThatWouldNeedRounding(string currency, string amount)
     {
@@ -126,6 +126,95 @@ public sealed class EnableBankingTransactionNormalizerTests
             () => Normalize(Input(("a", [Page(Transaction(amount, currency))]))));
 
         Assert.Contains("amount", exception.Message);
+    }
+
+    [Fact]
+    public void AcceptsSignedDebitAmountsAsUnsigned()
+    {
+        var transaction = Normalize(Input(("a", [Page(Transaction("-120.00", "DKK"))]))).Single();
+
+        Assert.Equal(12000, transaction.AmountMinor);
+        Assert.Equal(TransactionDirection.Debit, transaction.Direction);
+    }
+
+    [Fact]
+    public void RejectsNegativeCreditAmounts()
+    {
+        AssertInvalid(
+            Input(("a", [Page("""{"transaction_amount":{"amount":"-5","currency":"DKK"},"credit_debit_indicator":"CRDT"}""")])),
+            "negative");
+    }
+
+    [Theory]
+    [InlineData("DK")]
+    [InlineData("DKKX")]
+    [InlineData("D1K")]
+    public void RejectsCurrenciesThatAreNotThreeLetterCodes(string currency)
+    {
+        AssertInvalid(Input(("a", [Page(Transaction("1", currency))])), "currency");
+    }
+
+    [Fact]
+    public void RejectsIdentifiersTooLongToStore()
+    {
+        AssertInvalid(
+            Input((new string('a', TransactionColumnLimits.AccountId + 1), [Page(Transaction("1", "DKK"))])),
+            "account ID is too long");
+        AssertInvalid(
+            Input(("a", [Page(Transaction("1", "DKK", entryReference: new string('r', TransactionColumnLimits.EntryReference + 1)))])),
+            "entry_reference is too long");
+    }
+
+    [Fact]
+    public void AcceptsIdentifiersAtTheStorageLimit()
+    {
+        var accountId = new string('a', TransactionColumnLimits.AccountId);
+        var reference = new string('r', TransactionColumnLimits.EntryReference);
+
+        var transaction = Normalize(Input((accountId, [Page(Transaction("1", "DKK", entryReference: reference))]))).Single();
+
+        Assert.Equal(accountId, transaction.AccountId);
+        Assert.Equal(reference, transaction.EntryReference);
+    }
+
+    [Fact]
+    public void ShortensOverlongCounterpartyNamesToTheStorageLimit()
+    {
+        var longName = new string('n', TransactionColumnLimits.Counterparty + 100);
+        // An emoji is a surrogate pair; one starting at the last allowed position must not be split.
+        var nameWithPairAtLimit = new string('n', TransactionColumnLimits.Counterparty - 1) + "😀tail";
+
+        var transactions = Normalize(Input(("a", [Page(
+            $$$"""{"transaction_amount":{"amount":"1","currency":"DKK"},"credit_debit_indicator":"DBIT","creditor":{"name":"{{{longName}}}"}}""",
+            $$$"""{"transaction_amount":{"amount":"1","currency":"DKK"},"credit_debit_indicator":"DBIT","creditor":{"name":"{{{nameWithPairAtLimit}}}"}}""")])));
+
+        Assert.Equal(longName[..TransactionColumnLimits.Counterparty], transactions[0].Counterparty);
+        Assert.Equal(new string('n', TransactionColumnLimits.Counterparty - 1), transactions[1].Counterparty);
+    }
+
+    [Fact]
+    public void RejectsRepeatedPageOrderWithinAnAccount()
+    {
+        var page = Page(Transaction("1", "DKK"));
+        var input = Input() with
+        {
+            RawProviderResponsePages =
+            [
+                new RawProviderResponsePage("a", 0, page, DateTimeOffset.UnixEpoch),
+                new RawProviderResponsePage("a", 0, page, DateTimeOffset.UnixEpoch)
+            ]
+        };
+
+        AssertInvalid(input, "page order must be unique");
+    }
+
+    [Fact]
+    public void AllowsTheSamePageOrderInDifferentAccounts()
+    {
+        var transactions = Normalize(Input(("a", [Page(Transaction("1", "DKK"))]), ("b", [Page(Transaction("1", "DKK"))])));
+
+        Assert.Equal(2, transactions.Count);
+        Assert.NotEqual(transactions[0].TransactionId, transactions[1].TransactionId);
     }
 
     [Fact]

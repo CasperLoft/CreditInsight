@@ -24,18 +24,18 @@ public sealed class CreditInsightDbContext(DbContextOptions<CreditInsightDbConte
             entity.ToTable("Transactions");
             entity.HasKey(x => x.TransactionId);
             entity.Property(x => x.TransactionId).ValueGeneratedNever();
-            entity.Property(x => x.AccountId).HasMaxLength(256).IsRequired();
-            entity.Property(x => x.EntryReference).HasMaxLength(256);
+            entity.Property(x => x.AccountId).HasMaxLength(TransactionColumnLimits.AccountId).IsRequired();
+            entity.Property(x => x.EntryReference).HasMaxLength(TransactionColumnLimits.EntryReference);
             entity.Property(x => x.AmountMinor).IsRequired();
-            entity.Property(x => x.Currency).HasMaxLength(8).IsRequired();
+            entity.Property(x => x.Currency).HasMaxLength(TransactionColumnLimits.Currency).IsRequired();
             entity.Property(x => x.Direction).HasConversion<string>().HasMaxLength(16).IsRequired();
-            entity.Property(x => x.Counterparty).HasMaxLength(512);
+            entity.Property(x => x.Counterparty).HasMaxLength(TransactionColumnLimits.Counterparty);
             var description = entity.Property(x => x.Description);
             if (usesSqlServer)
             {
                 description.HasColumnType("nvarchar(max)");
             }
-            entity.Property(x => x.SourceAccountId).HasMaxLength(256).IsRequired();
+            entity.Property(x => x.SourceAccountId).HasMaxLength(TransactionColumnLimits.AccountId).IsRequired();
             entity.HasIndex(x => x.AnalysisId);
             entity.HasOne<AnalysisInputEntity>()
                 .WithMany()

@@ -5,6 +5,7 @@ using System.Text.Json;
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.OpenBanking;
 using CreditInsight.Application.Transactions;
+using CreditInsight.Infrastructure.Persistence;
 using Microsoft.Extensions.Logging;
 
 namespace CreditInsight.Infrastructure.EnableBanking;
@@ -30,12 +31,25 @@ public sealed class EnableBankingTransactionNormalizer(ILogger<EnableBankingTran
         var result = new List<Transaction>();
         var seenReferences = new Dictionary<(string AccountId, string Reference), TransactionProvenance>();
         var seenContent = new Dictionary<string, TransactionProvenance>();
+        var seenPages = new HashSet<(string AccountId, int PageOrder)>();
 
         foreach (var page in input.RawProviderResponsePages)
         {
             if (string.IsNullOrWhiteSpace(page.AccountId) || page.PageOrder < 0)
             {
                 throw Invalid("account ID and non-negative page order are required");
+            }
+
+            if (page.AccountId.Length > TransactionColumnLimits.AccountId)
+            {
+                throw Invalid("account ID is too long");
+            }
+
+            // Transactions without an entry_reference get an ID from their position, so a repeated page order would
+            // give two transactions the same ID.
+            if (!seenPages.Add((page.AccountId, page.PageOrder)))
+            {
+                throw Invalid("page order must be unique per account");
             }
 
             using var document = ReadJson(page.RawJson);
@@ -65,15 +79,26 @@ public sealed class EnableBankingTransactionNormalizer(ILogger<EnableBankingTran
 
         node.TryGetProperty("transaction_amount", out var amountNode);
         var currency = RequireText(amountNode, "currency");
-        var amountMinor = ToMinorUnits(RequireText(amountNode, "amount"), currency);
+        if (!IsCurrencyCode(currency))
+        {
+            throw Invalid("currency must be a three-letter code");
+        }
+
+        var amountText = RequireText(amountNode, "amount");
         var direction = RequireText(node, "credit_debit_indicator") switch
         {
             "CRDT" => TransactionDirection.Credit,
             "DBIT" => TransactionDirection.Debit,
             _ => throw Invalid("credit_debit_indicator must be CRDT or DBIT")
         };
+        var amountMinor = ToMinorUnits(amountText, currency, direction);
 
         var entryReference = ReadOptionalText(node, "entry_reference");
+        if (entryReference?.Length > TransactionColumnLimits.EntryReference)
+        {
+            throw Invalid("entry_reference is too long");
+        }
+
         var bookingDate = ParseOptionalDate(node, "booking_date");
         var transactionDate = ParseOptionalDate(node, "transaction_date");
         var valueDate = ParseOptionalDate(node, "value_date");
@@ -133,12 +158,29 @@ public sealed class EnableBankingTransactionNormalizer(ILogger<EnableBankingTran
             provenance);
     }
 
-    private static long ToMinorUnits(string amountText, string currency)
+    private static bool IsCurrencyCode(string currency) =>
+        currency.Length == 3 && currency.All(char.IsAsciiLetter);
+
+    /// <summary>
+    /// Returns the unsigned amount in minor units; the direction carries the sign. Some banks also sign debit
+    /// amounts, which is accepted. A negative credit contradicts its indicator and is rejected.
+    /// </summary>
+    private static long ToMinorUnits(string amountText, string currency, TransactionDirection direction)
     {
         if (!decimal.TryParse(amountText, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-                CultureInfo.InvariantCulture, out var amount) || amount < 0)
+                CultureInfo.InvariantCulture, out var amount))
         {
-            throw Invalid("transaction amount must be a non-negative decimal");
+            throw Invalid("transaction amount must be a decimal");
+        }
+
+        if (amount < 0)
+        {
+            if (direction != TransactionDirection.Debit)
+            {
+                throw Invalid("transaction amount is negative but credit_debit_indicator is CRDT");
+            }
+
+            amount = -amount;
         }
 
         var digits = MinorUnitDigits.GetValueOrDefault(currency, 2);
@@ -292,8 +334,21 @@ public sealed class EnableBankingTransactionNormalizer(ILogger<EnableBankingTran
         party.TryGetProperty("name", out var name) &&
         name.ValueKind == JsonValueKind.String &&
         !string.IsNullOrWhiteSpace(name.GetString())
-            ? name.GetString()
+            ? Shorten(name.GetString()!, TransactionColumnLimits.Counterparty)
             : null;
+
+    // The counterparty is descriptive only, so an overlong name is cut rather than failing the analysis. A cut
+    // never splits a surrogate pair.
+    private static string Shorten(string value, int maxLength)
+    {
+        if (value.Length <= maxLength)
+        {
+            return value;
+        }
+
+        var length = char.IsHighSurrogate(value[maxLength - 1]) ? maxLength - 1 : maxLength;
+        return value[..length];
+    }
 
     private static TransactionNormalizationException Invalid(string detail) =>
         new($"Invalid analysis input: {detail}");
