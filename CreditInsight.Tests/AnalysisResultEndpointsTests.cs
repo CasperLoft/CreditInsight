@@ -10,14 +10,14 @@ namespace CreditInsight.Tests;
 public sealed class AnalysisResultEndpointsTests
 {
     [Fact]
-    public async Task StoredResult_ReturnsThePublicModelWithStringEnumsAndReferences()
+    public async Task StoredResult_ReturnsThePublicModelWithStringEnumsAndTransactionIds()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
         var id = Guid.NewGuid();
+        var transactionId = Guid.NewGuid();
         await factory.AnalysisResults.StoreAsync(new TransactionAnalysisResult(id, AnalysisStatus.Completed,
             new AnalysisSummary(2, [new CurrencyTotal("DKK", 1200, 300)]),
-            [new AnalysisFlag("RULE", "Explanation", "Reason", FlagSeverity.High, ["entry-1"],
-                [new TransactionReference("account-1", "entry-1", 0, 1), new TransactionReference("account-1", null, 1, 0)])]), DateTimeOffset.UtcNow);
+            [new AnalysisFlag("RULE", "Explanation", "Reason", FlagSeverity.High, [transactionId])]), DateTimeOffset.UtcNow);
         using var client = factory.CreateClient();
 
         using var json = JsonDocument.Parse(await client.GetStringAsync($"/api/analyses/{id}/result"));
@@ -35,13 +35,8 @@ public sealed class AnalysisResultEndpointsTests
         Assert.Equal("Explanation", flag.GetProperty("explanation").GetString());
         Assert.Equal("Reason", flag.GetProperty("reason").GetString());
         Assert.Equal("High", flag.GetProperty("severity").GetString());
-        Assert.Equal("entry-1", Assert.Single(flag.GetProperty("transactionIds").EnumerateArray()).GetString());
-        var references = flag.GetProperty("transactionReferences");
-        Assert.Equal("account-1", references[0].GetProperty("accountId").GetString());
-        Assert.Equal("entry-1", references[0].GetProperty("entryReference").GetString());
-        Assert.Equal(0, references[0].GetProperty("pageOrder").GetInt32());
-        Assert.Equal(1, references[0].GetProperty("transactionIndex").GetInt32());
-        Assert.Equal(JsonValueKind.Null, references[1].GetProperty("entryReference").ValueKind);
+        Assert.Equal(transactionId, Assert.Single(flag.GetProperty("transactionIds").EnumerateArray()).GetGuid());
+        Assert.False(flag.TryGetProperty("transactionReferences", out _));
         Assert.False(root.TryGetProperty("rawProviderSessionJson", out _));
     }
 

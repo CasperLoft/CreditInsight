@@ -52,8 +52,7 @@ An example `200 OK` response:
   "summary": { "transactionCount": 1, "currencyTotals": [{ "currency": "DKK", "totalInMinor": 1000, "totalOutMinor": 0 }] },
   "flags": [{
     "ruleId": "POSSIBLE_ACCOUNT_TRANSFER", "explanation": "Possible transfer.", "reason": "Matched transaction.",
-    "severity": "High", "transactionIds": ["ref-1"],
-    "transactionReferences": [{ "accountId": "account-1", "entryReference": "ref-1", "pageOrder": 0, "transactionIndex": 0 }]
+    "severity": "High", "transactionIds": ["6f1c2b9a-0d3e-5a47-8b21-9c4e7d5f1a30"]
   }]
 }
 ```
@@ -120,7 +119,10 @@ callback, and `OpenBankingAnalysisOrchestrator` runs these steps, synchronously 
    90 days, following each continuation key. A raw provider response page is one complete paginated HTTP response,
    not an individual bank transaction.
 3. Stores the session and every page unaltered as one analysis input, keyed by `analysisId`.
-4. Sends that stored input to the analyser over gRPC and returns its result.
+4. Reads the stored input back and normalizes it in .NET (`EnableBankingTransactionNormalizer`) into provider-neutral
+   transactions, then stores them as one row each in the `Transactions` table before analysis is requested.
+5. Sends those transactions to the analyser over gRPC and returns its result. The analyser never receives provider
+   JSON or page positions.
 
 The response contains the analysis, not the raw provider data:
 
@@ -134,18 +136,22 @@ The response contains the analysis, not the raw provider data:
     "explanation": "…",
     "reason": "…",
     "severity": "Unknown",
-    "transactionIds": ["ref-2"],
-    "transactionReferences": [
-      { "accountId": "…", "entryReference": "ref-2", "pageOrder": 0, "transactionIndex": 1 }
-    ]
+    "transactionIds": ["6f1c2b9a-0d3e-5a47-8b21-9c4e7d5f1a30"]
   }]
 }
 ```
 
-`transactionReferences` point into the stored pages. When the provider gave a transaction no `entry_reference`, the
-reference has `"entryReference": null`, and the account, page and position identify it within the unchanged stored
-input. `transactionIds` lists only the entry references that exist. The analysis result is stored and can be retrieved
-through the result endpoint described above.
+`transactionIds` are the stable IDs of rows in the `Transactions` table. The ID is derived from the analysis, the
+account and the bank's `entry_reference`, so normalizing the same stored input again gives the same IDs. A transaction
+without a reference, or one that repeats a reference already seen in the same account, gets an ID derived from its
+position in the stored input instead. The analysis result is stored and can be retrieved through the result endpoint
+described above.
+
+Each `Transactions` row has one amount in minor units (absolute, with a `Direction` of `Credit` or `Debit`), currency,
+dates, counterparty, description and `EntryReference`. The `Source*` columns (`SourceAccountId`, `SourcePageOrder`,
+`SourceIndex`) point into the raw blob for audit only: they are never sent to the analyser and never appear in a flag.
+Duplicates across pages (the same `entry_reference` in an account, or identical content without one) are logged as
+warnings during normalization and both rows are kept.
 
 The raw provider data is stored only in blob storage: one write-once blob per analysis in the
 `raw-provider-responses` container, named `<analysisId>.json`, so SQL stores no blob key. It holds the session response and every transaction
@@ -177,6 +183,8 @@ messages or the analyser's error text.
 | Enable Banking rejected a request | 502 | `false` |
 | The input could not be stored | 503 | `false` |
 | The stored input could not be read back for analysis | 503 | `true` |
+| The stored input could not be normalized (malformed provider data) | 502 | `true` |
+| The normalized transactions could not be stored | 503 | `true` |
 | The analyser is unreachable | 503 | `true` |
 | The analyser did not answer within `AnalysisService:TimeoutSeconds` | 504 | `true` |
 | The analyser rejected the input or failed | 502 | `true` |
@@ -199,8 +207,11 @@ proto/creditinsight/analysis/v1/analysis.proto   (package creditinsight.analysis
 | Generated code | `obj/`, namespace `CreditInsight.Analysis.V1` | `target/generated-sources/protobuf` |
 | Entry point | `ITransactionAnalysisClient` (Application) | `TransactionAnalysisGrpcService` |
 
-The API sends the persisted analysis input unaltered: the provider name, the raw session JSON and every raw
-transaction response page. The analyser owns parsing the provider JSON; the API does not normalise transactions.
+The API normalizes the provider data itself and sends the analyser typed `Transaction` messages only: a stable
+`transaction_id`, account, absolute `amount_minor`, currency, `direction`, optional dates, counterparty and
+`entry_reference`, and the description lines. The request carries no provider name, session JSON, raw page or page
+position, and flags refer to transactions by `transaction_id`. The analyser contains no provider-specific parsing.
+The fields this replaced are `reserved` in the `.proto`, following the versioning rules in its header.
 
 Generated code is not committed: edit the `.proto` file and rebuild both projects. When a message is removed, run
 `./mvnw clean verify`, because the Java build does not delete stale generated classes. The Protobuf types stay in
@@ -219,8 +230,9 @@ field numbers and names are `reserved`, and a breaking change goes in a new `v2`
 change is reviewed by both the .NET and the Java owner, and both projects must build and pass their tests before merge.
 
 ### Smoke test (.NET → Java)
-`AnalyserSmokeTests` calls a running analyser through the API's real DI registration with synthetic Enable Banking
-pages, and checks the `POSSIBLE_ACCOUNT_TRANSFER` flags, with and without an entry reference. It is skipped unless `CREDITINSIGHT_ANALYSER_ADDRESS` is set:
+`AnalyserSmokeTests` normalizes synthetic Enable Banking pages in .NET, sends the transactions to a running analyser
+through the API's real DI registration, and checks that the `POSSIBLE_ACCOUNT_TRANSFER` flags carry the IDs of the
+matching transactions, with and without an entry reference. It is skipped unless `CREDITINSIGHT_ANALYSER_ADDRESS` is set:
 
 ```
 cd CreditInsight.Analyser && ./mvnw spring-boot:run      # terminal 1

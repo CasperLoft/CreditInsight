@@ -13,8 +13,9 @@ import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisResult;
 import com.creditinsight.analysis.v1.AnalysisStatus;
 import com.creditinsight.analysis.v1.FlagSeverity;
-import com.creditinsight.analysis.v1.ProviderResponsePage;
+import com.creditinsight.analysis.v1.Transaction;
 import com.creditinsight.analysis.v1.TransactionAnalysisServiceGrpc;
+import com.creditinsight.analysis.v1.TransactionDirection;
 import com.creditinsight.analysis.v1.TransactionAnalysisServiceGrpc.TransactionAnalysisServiceBlockingStub;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
@@ -72,8 +73,8 @@ class TransactionAnalysisGrpcServiceTests {
     }
 
     @Test
-    void passesRequestWithoutPagesToAnalyser() {
-        AnalysisRequest request = validRequest().toBuilder().clearProviderResponsePages().build();
+    void passesRequestWithoutTransactionsToAnalyser() {
+        AnalysisRequest request = validRequest().toBuilder().clearTransactions().build();
         AnalysisResult expected = AnalysisResult.newBuilder()
                 .setAnalysisId(ANALYSIS_ID)
                 .setStatus(AnalysisStatus.ANALYSIS_STATUS_INSUFFICIENT_DATA)
@@ -88,11 +89,6 @@ class TransactionAnalysisGrpcServiceTests {
         assertInvalidArgument(validRequest().toBuilder().clearAnalysisId().build());
     }
 
-    @Test
-    void rejectsRequestWithoutProviderNameWithoutCallingAnalyser() {
-        assertInvalidArgument(validRequest().toBuilder().clearProviderName().build());
-    }
-
     private void assertInvalidArgument(AnalysisRequest request) {
         assertThatThrownBy(() -> client.analyseTransactions(request))
                 .isInstanceOfSatisfying(StatusRuntimeException.class,
@@ -103,12 +99,12 @@ class TransactionAnalysisGrpcServiceTests {
     private static AnalysisRequest validRequest() {
         return AnalysisRequest.newBuilder()
                 .setAnalysisId(ANALYSIS_ID)
-                .setProviderName("Enable Banking")
-                .setProviderSessionJson("{\"session_id\":\"session-1\",\"accounts\":[\"account-1\"]}")
-                .addProviderResponsePages(ProviderResponsePage.newBuilder()
+                .addTransactions(Transaction.newBuilder()
+                        .setTransactionId("0b5f7c6e-1d2a-4b3c-8e9f-a1b2c3d4e5f6")
                         .setAccountId("account-1")
-                        .setPageOrder(0)
-                        .setRawJson("{\"transactions\":[]}"))
+                        .setAmountMinor(1000)
+                        .setCurrency("DKK")
+                        .setDirection(TransactionDirection.TRANSACTION_DIRECTION_DEBIT))
                 .build();
     }
 }

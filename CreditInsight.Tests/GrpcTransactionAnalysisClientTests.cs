@@ -1,6 +1,6 @@
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
-using CreditInsight.Application.OpenBanking;
+using CreditInsight.Application.Transactions;
 using CreditInsight.Infrastructure.Analysis;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
@@ -11,42 +11,66 @@ namespace CreditInsight.Tests;
 public sealed class GrpcTransactionAnalysisClientTests
 {
     private static readonly Guid AnalysisId = Guid.Parse("3f2b8c1e-7a4d-4e9b-9c2a-1d5e6f7a8b9c");
+    private static readonly Guid FlaggedTransactionId = Guid.Parse("0b5f7c6e-1d2a-4b3c-8e9f-a1b2c3d4e5f6");
 
     [Fact]
-    public async Task Analyse_SendsRawProviderJsonWithDeadline()
+    public async Task Analyse_SendsTypedTransactionsWithDeadline()
     {
         var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult { AnalysisId = AnalysisId.ToString() }));
-        var retrievedAtUtc = new DateTimeOffset(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
+        var full = new Transaction(
+            Guid.NewGuid(), "account-1", "ref-1", 12345, "DKK", TransactionDirection.Debit,
+            new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 3), "Shop",
+            ["Overførsel, konto nr. 12345678", "Synthetic"], new TransactionProvenance("account-1", 3, 7));
+        var sparse = new Transaction(
+            Guid.NewGuid(), "account-1", null, 10, "EUR", TransactionDirection.Credit,
+            null, null, null, null, [], new TransactionProvenance("account-1", 4, 0));
 
-        await CreateClient(invoker).AnalyseAsync(new AnalysisInput(
-            AnalysisId,
-            "Enable Banking",
-            "session-1",
-            """{"session_id":"session-1","accounts":["account-1"]}""",
-            retrievedAtUtc,
-            [
-                new RawProviderResponsePage("account-1", 0, """{"transactions":[],"continuation_key":"next"}""", retrievedAtUtc),
-                new RawProviderResponsePage("account-1", 1, """{"transactions":[]}""", retrievedAtUtc)
-            ]));
+        await CreateClient(invoker).AnalyseAsync(AnalysisId, [full, sparse]);
 
         var request = Assert.IsType<Proto.AnalysisRequest>(invoker.Request);
         Assert.Equal(AnalysisId.ToString(), request.AnalysisId);
-        Assert.Equal("Enable Banking", request.ProviderName);
-        Assert.Equal("""{"session_id":"session-1","accounts":["account-1"]}""", request.ProviderSessionJson);
-        Assert.Collection(request.ProviderResponsePages,
-            page =>
+        Assert.Collection(request.Transactions,
+            transaction =>
             {
-                Assert.Equal("account-1", page.AccountId);
-                Assert.Equal(0, page.PageOrder);
-                Assert.Equal("""{"transactions":[],"continuation_key":"next"}""", page.RawJson);
+                Assert.Equal(full.TransactionId.ToString(), transaction.TransactionId);
+                Assert.Equal("account-1", transaction.AccountId);
+                Assert.Equal(12345, transaction.AmountMinor);
+                Assert.Equal("DKK", transaction.Currency);
+                Assert.Equal(Proto.TransactionDirection.Debit, transaction.Direction);
+                Assert.Equal("2026-01-02", transaction.BookingDate);
+                Assert.Equal("2026-01-01", transaction.TransactionDate);
+                Assert.Equal("2026-01-03", transaction.ValueDate);
+                Assert.Equal("Shop", transaction.Counterparty);
+                Assert.Equal("ref-1", transaction.EntryReference);
+                Assert.Equal(["Overførsel, konto nr. 12345678", "Synthetic"], transaction.RemittanceInformation);
             },
-            page =>
+            transaction =>
             {
-                Assert.Equal("account-1", page.AccountId);
-                Assert.Equal(1, page.PageOrder);
-                Assert.Equal("""{"transactions":[]}""", page.RawJson);
+                Assert.Equal(Proto.TransactionDirection.Credit, transaction.Direction);
+                // Absent values stay unset instead of becoming empty strings.
+                Assert.False(transaction.HasBookingDate);
+                Assert.False(transaction.HasTransactionDate);
+                Assert.False(transaction.HasValueDate);
+                Assert.False(transaction.HasCounterparty);
+                Assert.False(transaction.HasEntryReference);
+                Assert.Empty(transaction.RemittanceInformation);
             });
         Assert.NotNull(invoker.Options.Deadline);
+    }
+
+    [Fact]
+    public void ContractHasNoProviderJsonOrPaginationFields()
+    {
+        // Provider data stays in .NET: neither the request nor a transaction may carry JSON or page positions.
+        var names = new[] { Proto.AnalysisRequest.Descriptor, Proto.Transaction.Descriptor, Proto.AnalysisFlag.Descriptor }
+            .SelectMany(message => message.Fields.InDeclarationOrder().Select(field => field.Name))
+            .ToList();
+
+        Assert.DoesNotContain(names, name =>
+            name.Contains("json", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("page", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("provider", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("references", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -69,21 +93,12 @@ public sealed class GrpcTransactionAnalysisClientTests
                     Explanation = "Raised by the test.",
                     Reason = "Matched the test indicator.",
                     Severity = Proto.FlagSeverity.High,
-                    TransactionIds = { "tx-1" },
-                    TransactionReferences =
-                    {
-                        new Proto.TransactionReference
-                        {
-                            AccountId = "account-1", EntryReference = "tx-1", PageOrder = 0, TransactionIndex = 2
-                        },
-                        // No entry reference: identified by account and positions only.
-                        new Proto.TransactionReference { AccountId = "account-1", PageOrder = 1, TransactionIndex = 0 }
-                    }
+                    TransactionIds = { FlaggedTransactionId.ToString() }
                 }
             }
         }));
 
-        var result = await CreateClient(invoker).AnalyseAsync(EmptyInput());
+        var result = await CreateClient(invoker).AnalyseAsync(AnalysisId, []);
 
         Assert.Equal(AnalysisId, result.AnalysisId);
         Assert.Equal(AnalysisStatus.Completed, result.Status);
@@ -94,10 +109,22 @@ public sealed class GrpcTransactionAnalysisClientTests
         Assert.Equal("Raised by the test.", flag.Explanation);
         Assert.Equal("Matched the test indicator.", flag.Reason);
         Assert.Equal(FlagSeverity.High, flag.Severity);
-        Assert.Equal(["tx-1"], flag.TransactionIds);
-        Assert.Equal(
-            [new TransactionReference("account-1", "tx-1", 0, 2), new TransactionReference("account-1", null, 1, 0)],
-            flag.TransactionReferences);
+        Assert.Equal([FlaggedTransactionId], flag.TransactionIds);
+    }
+
+    [Fact]
+    public async Task Analyse_RejectsFlagWithInvalidTransactionId()
+    {
+        var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult
+        {
+            AnalysisId = AnalysisId.ToString(),
+            Flags = { new Proto.AnalysisFlag { RuleId = "TEST_RULE", TransactionIds = { "not-a-guid" } } }
+        }));
+
+        var exception = await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
+            CreateClient(invoker).AnalyseAsync(AnalysisId, []));
+
+        Assert.Equal(TransactionAnalysisFailure.InvalidResponse, exception.Failure);
     }
 
     [Fact]
@@ -110,7 +137,7 @@ public sealed class GrpcTransactionAnalysisClientTests
             Flags = { new Proto.AnalysisFlag { RuleId = "TEST_RULE", Severity = (Proto.FlagSeverity)99 } }
         }));
 
-        var result = await CreateClient(invoker).AnalyseAsync(EmptyInput());
+        var result = await CreateClient(invoker).AnalyseAsync(AnalysisId, []);
 
         Assert.Equal(AnalysisStatus.Unknown, result.Status);
         Assert.Equal(0, result.Summary.TransactionCount);
@@ -124,7 +151,7 @@ public sealed class GrpcTransactionAnalysisClientTests
         var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult { AnalysisId = "not-a-guid" }));
 
         await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
-            CreateClient(invoker).AnalyseAsync(EmptyInput()));
+            CreateClient(invoker).AnalyseAsync(AnalysisId, []));
     }
 
     [Fact]
@@ -134,7 +161,7 @@ public sealed class GrpcTransactionAnalysisClientTests
             new RpcException(new Status(StatusCode.Unavailable, "connection refused"))));
 
         var exception = await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
-            CreateClient(invoker).AnalyseAsync(EmptyInput()));
+            CreateClient(invoker).AnalyseAsync(AnalysisId, []));
 
         Assert.Contains("Unavailable", exception.Message);
         Assert.DoesNotContain("connection refused", exception.Message);
@@ -153,7 +180,7 @@ public sealed class GrpcTransactionAnalysisClientTests
             new RpcException(new Status(statusCode, "detail"))));
 
         var exception = await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
-            CreateClient(invoker).AnalyseAsync(EmptyInput()));
+            CreateClient(invoker).AnalyseAsync(AnalysisId, []));
 
         Assert.Equal(expected, exception.Failure);
     }
@@ -164,7 +191,7 @@ public sealed class GrpcTransactionAnalysisClientTests
         var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult { AnalysisId = Guid.NewGuid().ToString() }));
 
         var exception = await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
-            CreateClient(invoker).AnalyseAsync(EmptyInput()));
+            CreateClient(invoker).AnalyseAsync(AnalysisId, []));
 
         Assert.Equal(TransactionAnalysisFailure.InvalidResponse, exception.Failure);
     }
@@ -178,16 +205,13 @@ public sealed class GrpcTransactionAnalysisClientTests
             new RpcException(new Status(StatusCode.Cancelled, "cancelled"))));
 
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            CreateClient(invoker).AnalyseAsync(EmptyInput(), cancellation.Token));
+            CreateClient(invoker).AnalyseAsync(AnalysisId, [], cancellation.Token));
     }
 
     private static GrpcTransactionAnalysisClient CreateClient(StubCallInvoker invoker) => new(
         new Proto.TransactionAnalysisService.TransactionAnalysisServiceClient(invoker),
         Options.Create(new AnalysisServiceOptions()),
         TimeProvider.System);
-
-    private static AnalysisInput EmptyInput() =>
-        new(AnalysisId, "Enable Banking", null, "{}", DateTimeOffset.UnixEpoch, []);
 
     /// <summary>Answers every unary call with a fixed response and records the request.</summary>
     private sealed class StubCallInvoker(Task<Proto.AnalysisResult> response) : CallInvoker

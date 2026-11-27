@@ -1,11 +1,14 @@
 package com.creditinsight.analyser.analysis;
 
-import com.creditinsight.analyser.input.ProviderPage;
+import com.creditinsight.analyser.analysis.model.Transaction;
+import com.creditinsight.analyser.analysis.model.TransactionDirection;
 import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisResult;
 import com.creditinsight.analysis.v1.AnalysisStatus;
 import com.creditinsight.analysis.v1.AnalysisSummary;
-import com.creditinsight.analysis.v1.TransactionReference;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 /** Maps the shared contract to the transport-independent analysis coordinator. */
@@ -17,27 +20,58 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
 
     @Override
     public AnalysisResult analyse(AnalysisRequest request) {
-        if (!request.getProviderName().equals("Enable Banking")) {
-            throw new IllegalArgumentException("Unsupported provider");
-        }
-        var pages = request.getProviderResponsePagesList().stream()
-                .map(p -> new ProviderPage(p.getAccountId(), p.getPageOrder(), p.getRawJson())).toList();
-        var result = coordinator.analyse(request.getAnalysisId(), pages);
+        List<Transaction> transactions = request.getTransactionsList().stream().map(GrpcTransactionAnalyser::toModel).toList();
+        var result = coordinator.analyse(request.getAnalysisId(), transactions);
         var response = AnalysisResult.newBuilder().setAnalysisId(result.analysisId())
                 .setStatus(AnalysisStatus.ANALYSIS_STATUS_COMPLETED)
                 .setSummary(AnalysisSummary.newBuilder().setTransactionCount(result.transactionCount()));
         for (var flag : result.flags()) {
-            var reference = flag.transactionReference();
-            var wireRef = TransactionReference.newBuilder().setAccountId(reference.accountId())
-                    .setPageOrder(reference.pageIndex()).setTransactionIndex(reference.transactionIndex());
-            var wireFlag = com.creditinsight.analysis.v1.AnalysisFlag.newBuilder()
-                    .setRuleId(flag.code()).setExplanation(flag.explanation()).setReason(flag.reason());
-            if (reference.entryReference() != null) {
-                wireRef.setEntryReference(reference.entryReference());
-                wireFlag.addTransactionIds(reference.entryReference());
-            }
-            response.addFlags(wireFlag.addTransactionReferences(wireRef));
+            response.addFlags(com.creditinsight.analysis.v1.AnalysisFlag.newBuilder()
+                    .setRuleId(flag.code()).setExplanation(flag.explanation()).setReason(flag.reason())
+                    .addTransactionIds(flag.transactionId()));
         }
         return response.build();
+    }
+
+    /** Rejects a transaction the contract does not allow, so rules never see half-valid data. */
+    private static Transaction toModel(com.creditinsight.analysis.v1.Transaction transaction) {
+        requireText(transaction.getTransactionId(), "transaction_id");
+        requireText(transaction.getAccountId(), "account_id");
+        requireText(transaction.getCurrency(), "currency");
+        if (transaction.getAmountMinor() < 0) {
+            throw new IllegalArgumentException("amount_minor must not be negative");
+        }
+        return new Transaction(
+                transaction.getTransactionId(), transaction.getAccountId(),
+                transaction.hasEntryReference() ? transaction.getEntryReference() : null,
+                transaction.getAmountMinor(), transaction.getCurrency(), toModel(transaction.getDirection()),
+                transaction.hasBookingDate() ? parseDate(transaction.getBookingDate(), "booking_date") : null,
+                transaction.hasTransactionDate() ? parseDate(transaction.getTransactionDate(), "transaction_date") : null,
+                transaction.hasValueDate() ? parseDate(transaction.getValueDate(), "value_date") : null,
+                transaction.hasCounterparty() ? transaction.getCounterparty() : null,
+                transaction.getRemittanceInformationList());
+    }
+
+    private static TransactionDirection toModel(com.creditinsight.analysis.v1.TransactionDirection direction) {
+        return switch (direction) {
+            case TRANSACTION_DIRECTION_CREDIT -> TransactionDirection.CREDIT;
+            case TRANSACTION_DIRECTION_DEBIT -> TransactionDirection.DEBIT;
+            default -> throw new IllegalArgumentException("direction must be credit or debit");
+        };
+    }
+
+    private static void requireText(String value, String field) {
+        if (value.isBlank()) {
+            throw new IllegalArgumentException(field + " is required");
+        }
+    }
+
+    // The message names the field only: the value could be personal data.
+    private static LocalDate parseDate(String value, String field) {
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeException e) {
+            throw new IllegalArgumentException(field + " must be a valid date");
+        }
     }
 }

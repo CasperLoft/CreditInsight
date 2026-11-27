@@ -32,17 +32,13 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
             AnalysisStatus.Completed,
             new AnalysisSummary(3, [new CurrencyTotal("NOK", 150_000, 4_250), new CurrencyTotal("DKK", 0, 100)]),
             [
-                new AnalysisFlag("SECOND_RULE", "Explained.", "Because.", FlagSeverity.High, [], []),
+                new AnalysisFlag("SECOND_RULE", "Explained.", "Because.", FlagSeverity.High, []),
                 new AnalysisFlag(
                     "POSSIBLE_ACCOUNT_TRANSFER",
                     "Possible transfer.",
                     "Remittance matched.",
                     FlagSeverity.Unknown,
-                    ["entry-2"],
-                    [
-                        new TransactionReference("account-b", "entry-2", 1, 4),
-                        new TransactionReference("account-a", null, 0, 0)
-                    ])
+                    [Guid.NewGuid(), Guid.NewGuid()])
             ]);
 
         // Separate contexts, so the read comes from the database and not from tracked entities.
@@ -68,7 +64,6 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
                 (expected.RuleId, expected.Explanation, expected.Reason, expected.Severity),
                 (actual.RuleId, actual.Explanation, actual.Reason, actual.Severity));
             Assert.Equal(expected.TransactionIds, actual.TransactionIds);
-            Assert.Equal(expected.TransactionReferences, actual.TransactionReferences);
         }
     }
 

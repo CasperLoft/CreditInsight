@@ -1,15 +1,17 @@
 package com.creditinsight.analyser.analysis.model;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
-/** A transaction and its location in the supplied analysis input. */
+/**
+ * A normalized, provider-neutral bank transaction, as supplied by the .NET API. {@code transactionId} is the stable ID
+ * that flags refer to. {@code amountMinor} is absolute; the sign is in {@code direction}. Optional values are null.
+ */
 public record Transaction(
-        String accountId, String entryReference, int pageIndex, int transactionIndex,
-        BigDecimal amount, String currency, String creditDebitIndicator,
+        String transactionId, String accountId, String entryReference,
+        long amountMinor, String currency, TransactionDirection direction,
         LocalDate bookingDate, LocalDate transactionDate, LocalDate valueDate,
-        List<String> remittanceInformation) {
+        String counterparty, List<String> remittanceInformation) {
 
     public Transaction {
         remittanceInformation = List.copyOf(remittanceInformation);

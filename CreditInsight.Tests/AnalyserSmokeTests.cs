@@ -2,8 +2,10 @@ using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
 using CreditInsight.Application.OpenBanking;
 using CreditInsight.Infrastructure;
+using CreditInsight.Infrastructure.EnableBanking;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CreditInsight.Tests;
 
@@ -35,8 +37,9 @@ public sealed class AnalyserSmokeTests
         var retrievedAtUtc = DateTimeOffset.UtcNow;
 
         // Synthetic Enable Banking pages: the second transaction of each page matches the account-transfer rule,
-        // once with and once without a provider entry reference.
-        var result = await client.AnalyseAsync(new AnalysisInput(
+        // once with and once without a provider entry reference. They are normalized in .NET, so the analyser only
+        // ever sees typed transactions.
+        var transactions = new EnableBankingTransactionNormalizer(NullLogger<EnableBankingTransactionNormalizer>.Instance).Normalize(new AnalysisInput(
             analysisId,
             "Enable Banking",
             "session-1",
@@ -57,6 +60,8 @@ public sealed class AnalyserSmokeTests
                     """, retrievedAtUtc)
             ]));
 
+        var result = await client.AnalyseAsync(analysisId, transactions);
+
         Assert.Equal(analysisId, result.AnalysisId);
         Assert.Equal(AnalysisStatus.Completed, result.Status);
         Assert.Equal(4, result.Summary.TransactionCount);
@@ -66,14 +71,9 @@ public sealed class AnalyserSmokeTests
                 Assert.Equal("POSSIBLE_ACCOUNT_TRANSFER", flag.RuleId);
                 Assert.False(string.IsNullOrWhiteSpace(flag.Explanation));
                 Assert.False(string.IsNullOrWhiteSpace(flag.Reason));
-                Assert.Equal(["ref-2"], flag.TransactionIds);
-                Assert.Equal([new TransactionReference("account-1", "ref-2", 0, 1)], flag.TransactionReferences);
+                Assert.Equal([transactions[1].TransactionId], flag.TransactionIds);
             },
-            flag =>
-            {
-                Assert.Empty(flag.TransactionIds);
-                Assert.Equal([new TransactionReference("account-1", null, 1, 1)], flag.TransactionReferences);
-            });
+            flag => Assert.Equal([transactions[3].TransactionId], flag.TransactionIds));
     }
 }
 

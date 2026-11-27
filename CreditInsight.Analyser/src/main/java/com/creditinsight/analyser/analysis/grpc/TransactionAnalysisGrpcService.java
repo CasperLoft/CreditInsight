@@ -1,7 +1,6 @@
 package com.creditinsight.analyser.analysis.grpc;
 
 import com.creditinsight.analyser.analysis.TransactionAnalyser;
-import com.creditinsight.analyser.input.TransactionParsingException;
 import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisResult;
 import com.creditinsight.analysis.v1.TransactionAnalysisServiceGrpc;
@@ -29,17 +28,11 @@ class TransactionAnalysisGrpcService extends TransactionAnalysisServiceGrpc.Tran
                     Status.INVALID_ARGUMENT.withDescription("analysis_id is required").asRuntimeException());
             return;
         }
-        // Requests without pages are valid and contain zero transactions.
-        if (request.getProviderName().isBlank()) {
-            responseObserver.onError(
-                    Status.INVALID_ARGUMENT.withDescription("provider_name is required").asRuntimeException());
-            return;
-        }
-
+        // A request without transactions is valid.
         try {
             responseObserver.onNext(analyser.analyse(request));
             responseObserver.onCompleted();
-        } catch (TransactionParsingException | IllegalArgumentException e) {
+        } catch (IllegalArgumentException e) {
             responseObserver.onError(Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
         }
     }
