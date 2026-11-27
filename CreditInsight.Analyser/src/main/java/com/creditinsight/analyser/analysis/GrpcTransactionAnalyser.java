@@ -6,6 +6,7 @@ import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisResult;
 import com.creditinsight.analysis.v1.AnalysisStatus;
 import com.creditinsight.analysis.v1.AnalysisSummary;
+import com.creditinsight.analysis.v1.CurrencyTotal;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.List;
@@ -22,9 +23,20 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
     public AnalysisResult analyse(AnalysisRequest request) {
         List<Transaction> transactions = request.getTransactionsList().stream().map(GrpcTransactionAnalyser::toModel).toList();
         var result = coordinator.analyse(request.getAnalysisId(), transactions);
+        var summary = AnalysisSummary.newBuilder().setTransactionCount(result.transactionCount());
+        for (var total : result.currencyTotals()) {
+            summary.addCurrencyTotals(CurrencyTotal.newBuilder().setCurrency(total.currency())
+                    .setTotalInMinor(total.totalInMinor()).setTotalOutMinor(total.totalOutMinor())
+                    .setDiscretionaryMinor(total.discretionaryMinor()));
+        }
+        if (result.period() != null) {
+            // LocalDate.toString() is ISO 8601 (yyyy-MM-dd), the format the contract uses.
+            summary.setPeriodStart(result.period().start().toString())
+                    .setPeriodEnd(result.period().end().toString());
+        }
         var response = AnalysisResult.newBuilder().setAnalysisId(result.analysisId())
                 .setStatus(AnalysisStatus.ANALYSIS_STATUS_COMPLETED)
-                .setSummary(AnalysisSummary.newBuilder().setTransactionCount(result.transactionCount()));
+                .setSummary(summary);
         for (var flag : result.flags()) {
             response.addFlags(com.creditinsight.analysis.v1.AnalysisFlag.newBuilder()
                     .setRuleId(flag.code()).setExplanation(flag.explanation()).setReason(flag.reason())

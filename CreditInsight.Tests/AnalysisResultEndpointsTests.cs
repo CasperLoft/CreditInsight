@@ -16,7 +16,8 @@ public sealed class AnalysisResultEndpointsTests
         var id = Guid.NewGuid();
         var transactionId = Guid.NewGuid();
         await factory.AnalysisResults.StoreAsync(new TransactionAnalysisResult(id, AnalysisStatus.Completed,
-            new AnalysisSummary(2, [new CurrencyTotal("DKK", 1200, 300)]),
+            new AnalysisSummary(2, [new CurrencyTotal("DKK", 1200, 300, 900)],
+                new AnalysisPeriod(new DateOnly(2026, 9, 1), new DateOnly(2026, 11, 30))),
             [new AnalysisFlag("RULE", "Explanation", "Reason", FlagSeverity.High, [transactionId])]), DateTimeOffset.UtcNow);
         using var client = factory.CreateClient();
 

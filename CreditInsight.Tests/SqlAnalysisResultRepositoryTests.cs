@@ -30,7 +30,10 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
         var result = new TransactionAnalysisResult(
             analysisId,
             AnalysisStatus.Completed,
-            new AnalysisSummary(3, [new CurrencyTotal("NOK", 150_000, 4_250), new CurrencyTotal("DKK", 0, 100)]),
+            new AnalysisSummary(
+                3,
+                [new CurrencyTotal("NOK", 150_000, 4_250, 145_750), new CurrencyTotal("DKK", 0, 100, -100)],
+                new AnalysisPeriod(new DateOnly(2026, 9, 1), new DateOnly(2026, 11, 30))),
             [
                 new AnalysisFlag("SECOND_RULE", "Explained.", "Because.", FlagSeverity.High, []),
                 new AnalysisFlag(
@@ -55,6 +58,7 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
         Assert.Equal(result.Status, stored.Status);
         Assert.Equal(result.Summary.TransactionCount, stored.Summary.TransactionCount);
         Assert.Equal(result.Summary.CurrencyTotals, stored.Summary.CurrencyTotals);
+        Assert.Equal(result.Summary.Period, stored.Summary.Period);
         Assert.Equal(result.Flags.Count, stored.Flags.Count);
         for (var i = 0; i < result.Flags.Count; i++)
         {
@@ -80,7 +84,7 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
     {
         // No stored input, so the foreign key rejects the result, as a real database failure would.
         var result = new TransactionAnalysisResult(
-            Guid.NewGuid(), AnalysisStatus.Completed, new AnalysisSummary(0, []), []);
+            Guid.NewGuid(), AnalysisStatus.Completed, new AnalysisSummary(0, [], null), []);
         await using var context = new CreditInsightDbContext(_options);
 
         var exception = await Assert.ThrowsAsync<AnalysisResultPersistenceException>(() =>

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisStatus;
+import com.creditinsight.analysis.v1.CurrencyTotal;
 import com.creditinsight.analysis.v1.Transaction;
 import com.creditinsight.analysis.v1.TransactionAnalysisServiceGrpc;
 import com.creditinsight.analysis.v1.TransactionDirection;
@@ -30,15 +31,23 @@ class RealAnalysisGrpcTests {
                             .addRemittanceInformation("Overførsel, konto nr. 123"))
                     .addTransactions(transaction("tx-2").addRemittanceInformation("OVERFØRSEL, KONTO NR. 456"))
                     .addTransactions(transaction("tx-3").setDirection(TransactionDirection.TRANSACTION_DIRECTION_CREDIT)
-                            .addRemittanceInformation("Shop"))
+                            .setBookingDate("2026-11-30").addRemittanceInformation("Shop"))
+                    .addTransactions(transaction("tx-4").setDirection(TransactionDirection.TRANSACTION_DIRECTION_CREDIT)
+                            .setAmountMinor(2_000).setValueDate("2026-09-01"))
                     .build();
 
             var result = client.analyseTransactions(request);
 
             assertThat(result.getAnalysisId()).isEqualTo("analysis-1");
             assertThat(result.getStatus()).isEqualTo(AnalysisStatus.ANALYSIS_STATUS_COMPLETED);
-            assertThat(result.getSummary().getTransactionCount()).isEqualTo(3);
-            assertThat(result.getSummary().getCurrencyTotalsCount()).isZero();
+            assertThat(result.getSummary().getTransactionCount()).isEqualTo(4);
+            // Two debits of 500 and credits of 500 and 2,000, all in DKK.
+            assertThat(result.getSummary().getCurrencyTotalsList()).containsExactly(CurrencyTotal.newBuilder()
+                    .setCurrency("DKK").setTotalInMinor(2_500).setTotalOutMinor(1_000).setDiscretionaryMinor(1_500)
+                    .build());
+            // tx-4 has only a value date, which is used when the booking and transaction dates are missing.
+            assertThat(result.getSummary().getPeriodStart()).isEqualTo("2026-09-01");
+            assertThat(result.getSummary().getPeriodEnd()).isEqualTo("2026-11-30");
             assertThat(result.getFlagsCount()).isEqualTo(2);
             var first = result.getFlags(0);
             assertThat(first.getRuleId()).isEqualTo("POSSIBLE_ACCOUNT_TRANSFER");
@@ -47,7 +56,11 @@ class RealAnalysisGrpcTests {
             assertThat(first.getTransactionIdsList()).containsExactly("tx-1");
             // A transaction without a bank reference is flagged the same way, by its ID.
             assertThat(result.getFlags(1).getTransactionIdsList()).containsExactly("tx-2");
-            assertThat(client.analyseTransactions(request().build()).getFlagsCount()).isZero();
+            var empty = client.analyseTransactions(request().build());
+            assertThat(empty.getFlagsCount()).isZero();
+            assertThat(empty.getSummary().getCurrencyTotalsCount()).isZero();
+            assertThat(empty.getSummary().hasPeriodStart()).isFalse();
+            assertThat(empty.getSummary().hasPeriodEnd()).isFalse();
         } finally { channel.shutdownNow(); }
     }
 
@@ -65,6 +78,9 @@ class RealAnalysisGrpcTests {
                     .addTransactions(transaction("tx-1").clearDirection()).build()));
             assertInvalid(() -> client.analyseTransactions(request()
                     .addTransactions(transaction("tx-1").setBookingDate("secret")).build()));
+            assertInvalid(() -> client.analyseTransactions(request()
+                    .addTransactions(transaction("tx-1").setAmountMinor(Long.MAX_VALUE))
+                    .addTransactions(transaction("tx-2").setAmountMinor(1)).build()));
         } finally { channel.shutdownNow(); }
     }
 

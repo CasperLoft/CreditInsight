@@ -347,7 +347,7 @@ public sealed class OpenBankingEndpointsTests
             Returned = new TransactionAnalysisResult(
                 analysisId,
                 AnalysisStatus.Completed,
-                new AnalysisSummary(transactions.Count, [new CurrencyTotal("DKK", 500, 1_000)]),
+                new AnalysisSummary(transactions.Count, [new CurrencyTotal("DKK", 500, 1_000, -500)], null),
                 [
                     new AnalysisFlag(
                         "TEST_RULE",

@@ -65,6 +65,10 @@ public sealed class AnalyserSmokeTests
         Assert.Equal(analysisId, result.AnalysisId);
         Assert.Equal(AnalysisStatus.Completed, result.Status);
         Assert.Equal(4, result.Summary.TransactionCount);
+        // In: 1.00. Out: 10.00 + 500.00 + 75.00.
+        Assert.Equal([new CurrencyTotal("DKK", 100, 58_500, -58_400)], result.Summary.CurrencyTotals);
+        // The synthetic transactions have no dates.
+        Assert.Null(result.Summary.Period);
         Assert.Collection(result.Flags,
             flag =>
             {
