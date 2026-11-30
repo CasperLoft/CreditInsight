@@ -6,7 +6,10 @@ import com.creditinsight.analyser.analysis.model.Transaction;
 import com.creditinsight.analyser.analysis.rules.AnalysisRule;
 import java.util.List;
 
-/** Runs the analysis rules over normalized transactions, independently of transport. */
+/**
+ * Works out the period and per-currency totals of normalized transactions and runs the analysis rules over them,
+ * independently of transport.
+ */
 public final class AnalysisCoordinator {
     private final List<AnalysisRule> rules;
 
@@ -21,6 +24,7 @@ public final class AnalysisCoordinator {
         List<AnalysisFlag> flags = rules.stream()
                 .flatMap(rule -> rule.evaluate(transactions).stream())
                 .toList();
-        return new AnalysisResult(analysisId, transactions.size(), flags);
+        return new AnalysisResult(analysisId, transactions.size(), AnalysisPeriods.covering(transactions).orElse(null),
+                CurrencyTotals.calculate(transactions), flags);
     }
 }

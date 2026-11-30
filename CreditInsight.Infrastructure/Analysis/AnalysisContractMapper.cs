@@ -74,13 +74,39 @@ internal static class AnalysisContractMapper
 
     // An unset message field arrives as null.
     private static AnalysisSummary FromContract(Proto.AnalysisSummary? summary) => summary is null
-        ? new AnalysisSummary(0, [])
+        ? new AnalysisSummary(0, [], null)
         : new AnalysisSummary(
             summary.TransactionCount,
             summary.CurrencyTotals.Select(total => new CurrencyTotal(
                 total.Currency,
                 total.TotalInMinor,
-                total.TotalOutMinor)).ToList());
+                total.TotalOutMinor,
+                total.DiscretionaryMinor)).ToList(),
+            PeriodFromContract(summary));
+
+    // The contract sets both dates or neither; anything else is a broken response, not a partial period.
+    private static AnalysisPeriod? PeriodFromContract(Proto.AnalysisSummary summary)
+    {
+        if (!summary.HasPeriodStart && !summary.HasPeriodEnd)
+        {
+            return null;
+        }
+
+        if (summary.HasPeriodStart && summary.HasPeriodEnd &&
+            TryParseDate(summary.PeriodStart, out var start) &&
+            TryParseDate(summary.PeriodEnd, out var end) &&
+            start <= end)
+        {
+            return new AnalysisPeriod(start, end);
+        }
+
+        throw new TransactionAnalysisException(
+            TransactionAnalysisFailure.InvalidResponse,
+            "The analysis service returned an invalid period.");
+    }
+
+    private static bool TryParseDate(string value, out DateOnly date) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
 
     // v1 may gain enum values, so values this version does not know map to Unknown instead of failing.
     private static AnalysisStatus FromContract(Proto.AnalysisStatus status) => status switch

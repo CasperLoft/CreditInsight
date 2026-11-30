@@ -49,7 +49,11 @@ An example `200 OK` response:
 {
   "analysisId": "3f2b8c1e-1111-4222-8333-444444444444",
   "status": "Completed",
-  "summary": { "transactionCount": 1, "currencyTotals": [{ "currency": "DKK", "totalInMinor": 1000, "totalOutMinor": 0 }] },
+  "summary": {
+    "transactionCount": 1,
+    "currencyTotals": [{ "currency": "DKK", "totalInMinor": 1000, "totalOutMinor": 0, "discretionaryMinor": 1000 }],
+    "period": { "start": "2026-11-03", "end": "2026-11-03" }
+  },
   "flags": [{
     "ruleId": "POSSIBLE_ACCOUNT_TRANSFER", "explanation": "Possible transfer.", "reason": "Matched transaction.",
     "severity": "High", "transactionIds": ["6f1c2b9a-0d3e-5a47-8b21-9c4e7d5f1a30"]
@@ -130,7 +134,11 @@ The response contains the analysis, not the raw provider data:
 {
   "analysisId": "3f2b8c1e-…",
   "status": "Completed",
-  "summary": { "transactionCount": 42, "currencyTotals": [] },
+  "summary": {
+    "transactionCount": 42,
+    "currencyTotals": [{ "currency": "DKK", "totalInMinor": 2500000, "totalOutMinor": 1874550, "discretionaryMinor": 625450 }],
+    "period": { "start": "2026-09-01", "end": "2026-11-30" }
+  },
   "flags": [{
     "ruleId": "POSSIBLE_ACCOUNT_TRANSFER",
     "explanation": "…",

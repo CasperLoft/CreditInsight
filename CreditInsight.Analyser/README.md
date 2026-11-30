@@ -11,7 +11,7 @@ Code in `com.creditinsight.analyser.analysis`:
 | | |
 |---|---|
 | `grpc/TransactionAnalysisGrpcService` | Transport only. Rejects a missing `analysis_id` with `INVALID_ARGUMENT` and delegates to `TransactionAnalyser`. A request without transactions is valid. |
-| `TransactionAnalyser` | Interface for the business logic: summary, status, rule flags. |
+| `TransactionAnalyser` | Interface for the business logic: summary (transaction count and currency totals), status, rule flags. |
 | `GrpcTransactionAnalyser` | Validates and maps contract transactions to the model, and analysis results back to the shared contract. A transaction with a missing ID, account or currency, a negative amount, an unknown direction or an invalid date is rejected with `INVALID_ARGUMENT`; the message names the field, never its value. |
 
 | | |
@@ -64,9 +64,29 @@ file, create `src/main/resources/application-local.properties` (gitignored) and 
 
 Package root: `com.creditinsight.analyser`.
 
-`AnalysisCoordinator` runs a supplied list of analysis rules over the transactions and returns flags associated with
-the analysis ID. The gRPC result reports the transaction count and completed status; it does not calculate currency
-totals or assess data sufficiency.
+`AnalysisCoordinator` works out the period and per-currency totals of the transactions and runs a supplied list of
+analysis rules over them, returning all of it associated with the analysis ID. The gRPC result reports the transaction
+count, the period, the currency totals and completed status; it does not assess data sufficiency.
+
+## Currency totals
+
+`CurrencyTotals` sums `amountMinor` per currency: credits into `totalInMinor`, debits into `totalOutMinor`, both as
+non-negative minor units. `discretionaryMinor` is what is left to spend, `totalInMinor - totalOutMinor`, and is
+negative when more went out than came in. Fixed expenses (housing, rent, utilities) are not yet categorized, so for now
+it is the net cash flow; once they are, they are subtracted here, so the rule stays in one place.
+
+Currencies are never converted or combined, so there is one total per currency present, ordered by currency code; no
+transactions gives no totals. Codes are grouped case-insensitively and reported in upper case. A total that does not
+fit in a 64-bit integer is rejected with `INVALID_ARGUMENT` rather than wrapping.
+
+Transfers between the customer's own accounts count both in and out; nothing is excluded or categorized.
+
+## Period
+
+`AnalysisPeriods` reports the first and last date the transactions cover, both inclusive, as `period_start` and
+`period_end` (`yyyy-MM-dd`). Each transaction is dated by its booking date, else its transaction date, else its value
+date; undated transactions are left out. Both fields are absent when no transaction has a date. The period is what the
+data covers, not the lookback window the API asked the bank for.
 
 ## Transactions
 

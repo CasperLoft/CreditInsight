@@ -83,7 +83,15 @@ public sealed class GrpcTransactionAnalysisClientTests
             Summary = new Proto.AnalysisSummary
             {
                 TransactionCount = 2,
-                CurrencyTotals = { new Proto.CurrencyTotal { Currency = "DKK", TotalInMinor = 500, TotalOutMinor = 1_250_050 } }
+                CurrencyTotals =
+                {
+                    new Proto.CurrencyTotal
+                    {
+                        Currency = "DKK", TotalInMinor = 500, TotalOutMinor = 1_250_050, DiscretionaryMinor = -1_249_550
+                    }
+                },
+                PeriodStart = "2026-09-01",
+                PeriodEnd = "2026-11-30"
             },
             Flags =
             {
@@ -103,7 +111,8 @@ public sealed class GrpcTransactionAnalysisClientTests
         Assert.Equal(AnalysisId, result.AnalysisId);
         Assert.Equal(AnalysisStatus.Completed, result.Status);
         Assert.Equal(2, result.Summary.TransactionCount);
-        Assert.Equal(new CurrencyTotal("DKK", 500, 1_250_050), Assert.Single(result.Summary.CurrencyTotals));
+        Assert.Equal(new CurrencyTotal("DKK", 500, 1_250_050, -1_249_550), Assert.Single(result.Summary.CurrencyTotals));
+        Assert.Equal(new AnalysisPeriod(new DateOnly(2026, 9, 1), new DateOnly(2026, 11, 30)), result.Summary.Period);
         var flag = Assert.Single(result.Flags);
         Assert.Equal("TEST_RULE", flag.RuleId);
         Assert.Equal("Raised by the test.", flag.Explanation);
@@ -142,7 +151,45 @@ public sealed class GrpcTransactionAnalysisClientTests
         Assert.Equal(AnalysisStatus.Unknown, result.Status);
         Assert.Equal(0, result.Summary.TransactionCount);
         Assert.Empty(result.Summary.CurrencyTotals);
+        Assert.Null(result.Summary.Period);
         Assert.Equal(FlagSeverity.Unknown, Assert.Single(result.Flags).Severity);
+    }
+
+    [Fact]
+    public async Task Analyse_MapsSummaryWithoutPeriodToNullPeriod()
+    {
+        var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult
+        {
+            AnalysisId = AnalysisId.ToString(),
+            Summary = new Proto.AnalysisSummary { TransactionCount = 1 }
+        }));
+
+        var result = await CreateClient(invoker).AnalyseAsync(AnalysisId, []);
+
+        Assert.Null(result.Summary.Period);
+    }
+
+    [Theory]
+    [InlineData("2026-09-01", null)]
+    [InlineData(null, "2026-11-30")]
+    [InlineData("01-09-2026", "2026-11-30")]
+    [InlineData("2026-09-01", "2026-02-30")]
+    [InlineData("2026-11-30", "2026-09-01")]
+    public async Task Analyse_RejectsInvalidPeriod(string? start, string? end)
+    {
+        var summary = new Proto.AnalysisSummary();
+        if (start is not null) summary.PeriodStart = start;
+        if (end is not null) summary.PeriodEnd = end;
+        var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult
+        {
+            AnalysisId = AnalysisId.ToString(),
+            Summary = summary
+        }));
+
+        var exception = await Assert.ThrowsAsync<TransactionAnalysisException>(() =>
+            CreateClient(invoker).AnalyseAsync(AnalysisId, []));
+
+        Assert.Equal(TransactionAnalysisFailure.InvalidResponse, exception.Failure);
     }
 
     [Fact]

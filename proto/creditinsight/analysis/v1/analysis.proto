@@ -76,16 +76,24 @@ enum AnalysisStatus {
 
 message AnalysisSummary {
   int32 transaction_count = 1;
-  // One entry per currency present in the provider data.
+  // One entry per currency present in the transactions, ordered by currency code.
   repeated CurrencyTotal currency_totals = 2;
+  // The dates covered by the analysed transactions, as ISO 8601 dates (yyyy-MM-dd). Each transaction is dated by its
+  // booking date, else its transaction date, else its value date; undated transactions are left out. Both are absent
+  // when no transaction has a date, and otherwise both are set.
+  optional string period_start = 3;
+  optional string period_end = 4;
 }
 
 message CurrencyTotal {
   string currency = 1;
-  // Sum of positive amounts, in minor units.
+  // Sum of credits, in minor units.
   int64 total_in_minor = 2;
-  // Sum of negative amounts as a positive number, in minor units.
+  // Sum of debits as a positive number, in minor units.
   int64 total_out_minor = 3;
+  // What is left to spend: total_in_minor - total_out_minor, in minor units. Negative when more went out than came
+  // in. Fixed expenses are not yet categorized, so for now this is the net cash flow.
+  int64 discretionary_minor = 4;
 }
 
 // A finding that explains itself and points to the transactions behind it.
