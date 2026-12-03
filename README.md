@@ -115,6 +115,9 @@ The app refuses to start if `EnableBanking:ApplicationId`, its HTTPS callback UR
    https://localhost:7118/api/open-banking/authorizations?country=DK&aspspName=Nordea
    ```
 
+To test with known data instead of a bank's own sandbox data, use Enable Banking's Mock ASPSP and the personas in
+[`tools/mock-aspsp`](tools/mock-aspsp/README.md).
+
 The endpoint redirects to Enable Banking. After the user finishes or cancels consent, Enable Banking returns to the
 callback, and `OpenBankingAnalysisOrchestrator` runs these steps, synchronously and in this order:
 
