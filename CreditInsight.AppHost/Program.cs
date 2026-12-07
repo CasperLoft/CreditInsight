@@ -8,6 +8,8 @@ var builder = DistributedApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<Program>(optional: true);
 
 var sqlPassword = builder.AddParameter("sql-password", secret: true);
+// Claude API key for transaction categorization in the analyser. Kept in user secrets as Parameters:anthropic-api-key.
+var anthropicApiKey = builder.AddParameter("anthropic-api-key", secret: true);
 var database = builder.AddSqlServer("sql", sqlPassword)
     // Keep a stable local port for IDE database tooling (for example, Rider).
     .WithHostPort(1433)
@@ -37,7 +39,8 @@ var analyser = builder.AddExecutable(
         "-q",
         "spring-boot:run")
     .WithHttpEndpoint(port: analyserPort, targetPort: analyserPort, name: "grpc", isProxied: false)
-    .WithEnvironment("SPRING_GRPC_SERVER_PORT", analyserPort.ToString());
+    .WithEnvironment("SPRING_GRPC_SERVER_PORT", analyserPort.ToString())
+    .WithEnvironment("ANTHROPIC_API_KEY", anthropicApiKey);
 
 var api = builder.AddProject<Projects.CreditInsight_Api>("api")
     // Enable Banking redirects to this registered, local HTTPS callback URL.
