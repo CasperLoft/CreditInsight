@@ -103,6 +103,35 @@ public sealed class EnableBankingTransactionNormalizerTests
         Assert.Null(transactions[2].Counterparty);
     }
 
+    [Fact]
+    public void ReadsMerchantCategoryCode()
+    {
+        var transactions = Normalize(Input(("a", [Page(
+            """{"transaction_amount":{"amount":"1","currency":"DKK"},"credit_debit_indicator":"DBIT","merchant_category_code":"5411"}""",
+            """{"transaction_amount":{"amount":"1","currency":"DKK"},"credit_debit_indicator":"DBIT","merchant_category_code":null}""",
+            """{"transaction_amount":{"amount":"1","currency":"DKK"},"credit_debit_indicator":"DBIT"}""")])));
+
+        Assert.Equal("5411", transactions[0].MerchantCategoryCode);
+        Assert.Null(transactions[1].MerchantCategoryCode);
+        Assert.Null(transactions[2].MerchantCategoryCode);
+        Assert.Empty(_logger.Warnings);
+    }
+
+    [Theory]
+    [InlineData("\"541\"")]
+    [InlineData("\"54111\"")]
+    [InlineData("\"54a1\"")]
+    [InlineData("\" \"")]
+    [InlineData("5411")]
+    public void IgnoresAndLogsMalformedMerchantCategoryCode(string json)
+    {
+        var transactions = Normalize(Input(("a", [Page(
+            $$"""{"transaction_amount":{"amount":"1","currency":"DKK"},"credit_debit_indicator":"DBIT","merchant_category_code":{{json}}}""")])));
+
+        Assert.Null(Assert.Single(transactions).MerchantCategoryCode);
+        Assert.Contains("merchant_category_code", Assert.Single(_logger.Warnings));
+    }
+
     [Theory]
     [InlineData("DKK", "123.45", 12345)]
     [InlineData("DKK", "5", 500)]
