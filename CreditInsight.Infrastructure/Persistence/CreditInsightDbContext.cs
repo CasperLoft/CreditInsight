@@ -30,6 +30,9 @@ public sealed class CreditInsightDbContext(DbContextOptions<CreditInsightDbConte
             entity.Property(x => x.Currency).HasMaxLength(TransactionColumnLimits.Currency).IsRequired();
             entity.Property(x => x.Direction).HasConversion<string>().HasMaxLength(16).IsRequired();
             entity.Property(x => x.Counterparty).HasMaxLength(TransactionColumnLimits.Counterparty);
+            entity.Property(x => x.MerchantCategoryCode)
+                .HasMaxLength(TransactionColumnLimits.MerchantCategoryCode)
+                .IsFixedLength();
             var description = entity.Property(x => x.Description);
             if (usesSqlServer)
             {
@@ -97,6 +100,7 @@ public sealed class TransactionEntity
     public DateOnly? TransactionDate { get; set; }
     public DateOnly? ValueDate { get; set; }
     public string? Counterparty { get; set; }
+    public string? MerchantCategoryCode { get; set; }
     public string? Description { get; set; }
     public string SourceAccountId { get; set; } = null!;
     public int SourcePageOrder { get; set; }

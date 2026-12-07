@@ -21,10 +21,10 @@ public sealed class GrpcTransactionAnalysisClientTests
         var full = new Transaction(
             Guid.NewGuid(), "account-1", "ref-1", 12345, "DKK", TransactionDirection.Debit,
             new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 3), "Shop",
-            ["Overførsel, konto nr. 12345678", "Synthetic"], new TransactionProvenance("account-1", 3, 7));
+            ["Overførsel, konto nr. 12345678", "Synthetic"], "5411", new TransactionProvenance("account-1", 3, 7));
         var sparse = new Transaction(
             Guid.NewGuid(), "account-1", null, 10, "EUR", TransactionDirection.Credit,
-            null, null, null, null, [], new TransactionProvenance("account-1", 4, 0));
+            null, null, null, null, [], null, new TransactionProvenance("account-1", 4, 0));
 
         await CreateClient(invoker).AnalyseAsync(AnalysisId, [full, sparse]);
 
