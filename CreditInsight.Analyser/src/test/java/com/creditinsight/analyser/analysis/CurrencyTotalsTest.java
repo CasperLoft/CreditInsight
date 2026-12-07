@@ -68,6 +68,6 @@ class CurrencyTotalsTest {
 
     private static Transaction transaction(String id, long amountMinor, String currency, TransactionDirection direction) {
         return new Transaction(id, "account-a", null, amountMinor, currency, direction,
-                null, null, null, null, List.of());
+                null, null, null, null, List.of(), null);
     }
 }

@@ -57,11 +57,11 @@ class AnalysisCoordinatorTest {
 
     private static Transaction booked(String id, LocalDate bookingDate) {
         return new Transaction(id, "account-a", null, 100, "DKK", TransactionDirection.DEBIT,
-                bookingDate, null, null, null, List.of());
+                bookingDate, null, null, null, List.of(), null);
     }
 
     private static Transaction transaction(String id, List<String> remittance) {
         return new Transaction(id, "account-a", null, 100, "DKK", TransactionDirection.DEBIT,
-                null, null, null, null, remittance);
+                null, null, null, null, remittance, null);
     }
 }

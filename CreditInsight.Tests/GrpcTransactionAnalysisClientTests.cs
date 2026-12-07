@@ -42,6 +42,7 @@ public sealed class GrpcTransactionAnalysisClientTests
                 Assert.Equal("2026-01-03", transaction.ValueDate);
                 Assert.Equal("Shop", transaction.Counterparty);
                 Assert.Equal("ref-1", transaction.EntryReference);
+                Assert.Equal("5411", transaction.MerchantCategoryCode);
                 Assert.Equal(["Overførsel, konto nr. 12345678", "Synthetic"], transaction.RemittanceInformation);
             },
             transaction =>
@@ -53,6 +54,7 @@ public sealed class GrpcTransactionAnalysisClientTests
                 Assert.False(transaction.HasValueDate);
                 Assert.False(transaction.HasCounterparty);
                 Assert.False(transaction.HasEntryReference);
+                Assert.False(transaction.HasMerchantCategoryCode);
                 Assert.Empty(transaction.RemittanceInformation);
             });
         Assert.NotNull(invoker.Options.Deadline);

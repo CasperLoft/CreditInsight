@@ -50,6 +50,9 @@ message Transaction {
   repeated string remittance_information = 10;
   // The bank's own reference, when it supplies one.
   optional string entry_reference = 11;
+  // ISO 18245 merchant category code: exactly four ASCII digits. Absent when the bank did not supply one, which is
+  // usual for anything other than card payments.
+  optional string merchant_category_code = 12;
 }
 
 enum TransactionDirection {

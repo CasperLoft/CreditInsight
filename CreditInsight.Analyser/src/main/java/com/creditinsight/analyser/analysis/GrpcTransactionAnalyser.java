@@ -61,7 +61,8 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
                 transaction.hasTransactionDate() ? parseDate(transaction.getTransactionDate(), "transaction_date") : null,
                 transaction.hasValueDate() ? parseDate(transaction.getValueDate(), "value_date") : null,
                 transaction.hasCounterparty() ? transaction.getCounterparty() : null,
-                transaction.getRemittanceInformationList());
+                transaction.getRemittanceInformationList(),
+                transaction.hasMerchantCategoryCode() ? requireMerchantCategoryCode(transaction.getMerchantCategoryCode()) : null);
     }
 
     private static TransactionDirection toModel(com.creditinsight.analysis.v1.TransactionDirection direction) {
@@ -76,6 +77,13 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
         if (value.isBlank()) {
             throw new IllegalArgumentException(field + " is required");
         }
+    }
+
+    private static String requireMerchantCategoryCode(String value) {
+        if (value.length() != 4 || !value.chars().allMatch(c -> c >= '0' && c <= '9')) {
+            throw new IllegalArgumentException("merchant_category_code must be four digits");
+        }
+        return value;
     }
 
     // The message names the field only: the value could be personal data.

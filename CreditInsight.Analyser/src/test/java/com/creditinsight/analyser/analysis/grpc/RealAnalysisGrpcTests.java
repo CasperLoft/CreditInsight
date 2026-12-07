@@ -79,6 +79,10 @@ class RealAnalysisGrpcTests {
             assertInvalid(() -> client.analyseTransactions(request()
                     .addTransactions(transaction("tx-1").setBookingDate("secret")).build()));
             assertInvalid(() -> client.analyseTransactions(request()
+                    .addTransactions(transaction("tx-1").setMerchantCategoryCode("secret")).build()));
+            assertInvalid(() -> client.analyseTransactions(request()
+                    .addTransactions(transaction("tx-1").setMerchantCategoryCode("541")).build()));
+            assertInvalid(() -> client.analyseTransactions(request()
                     .addTransactions(transaction("tx-1").setAmountMinor(Long.MAX_VALUE))
                     .addTransactions(transaction("tx-2").setAmountMinor(1)).build()));
         } finally { channel.shutdownNow(); }

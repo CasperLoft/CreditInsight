@@ -39,6 +39,6 @@ class PossibleAccountTransferRuleTest {
 
     private static Transaction transaction(String id, List<String> descriptions) {
         return new Transaction(id, "account-a", null, 100, "DKK", TransactionDirection.DEBIT,
-                null, null, null, null, descriptions);
+                null, null, null, null, descriptions, null);
     }
 }

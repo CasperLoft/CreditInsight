@@ -57,6 +57,6 @@ class AnalysisPeriodsTest {
 
     private static Transaction transaction(LocalDate booking, LocalDate transactionDate, LocalDate value) {
         return new Transaction("tx", "account-a", null, 100, "DKK", TransactionDirection.DEBIT,
-                booking, transactionDate, value, null, List.of());
+                booking, transactionDate, value, null, List.of(), null);
     }
 }
