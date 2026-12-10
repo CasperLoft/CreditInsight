@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package creditinsight.categorization.v1;
+
+option java_package = "com.creditinsight.categorization.v1";
+option java_multiple_files = true;
+option csharp_namespace = "CreditInsight.Categorization.V1";
+
+// Field numbers and types are stable within v1. Reserve removed names and numbers.
+service MerchantCategorizationService {
+  rpc CategorizeMerchants (CategorizeMerchantsRequest) returns (CategorizeMerchantsResponse);
+}
+
+message MerchantDescriptor {
+  // Caller-chosen identifier, unique within the batch and echoed in the response.
+  string descriptor_id = 1;
+  string text = 2;
+  optional string merchant_category_code = 3;
+}
+
+message CategorizeMerchantsRequest {
+  repeated MerchantDescriptor descriptors = 1;
+}
+
+enum Category {
+  CATEGORY_UNSPECIFIED = 0;
+  CATEGORY_UNKNOWN = 1;
+}
+
+enum CategorySource {
+  CATEGORY_SOURCE_UNSPECIFIED = 0;
+  CATEGORY_SOURCE_UNKNOWN = 1;
+}
+
+message MerchantCategory {
+  string descriptor_id = 1;
+  Category category = 2;
+  CategorySource source = 3;
+}
+
+message CategorizeMerchantsResponse {
+  repeated MerchantCategory results = 1;
+}
