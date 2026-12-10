@@ -15,6 +15,7 @@ message MerchantDescriptor {
   // Caller-chosen identifier, unique within the batch and echoed in the response.
   string descriptor_id = 1;
   string text = 2;
+  // Original four-digit merchant category code supplied by the caller.
   optional string merchant_category_code = 3;
 }
 
@@ -22,20 +23,50 @@ message CategorizeMerchantsRequest {
   repeated MerchantDescriptor descriptors = 1;
 }
 
-enum Category {
-  CATEGORY_UNSPECIFIED = 0;
-  CATEGORY_UNKNOWN = 1;
-}
-
+// Provenance of Visa evidence or of a CreditInsight merchant label.
 enum CategorySource {
   CATEGORY_SOURCE_UNSPECIFIED = 0;
   CATEGORY_SOURCE_UNKNOWN = 1;
+  CATEGORY_SOURCE_MCC = 2;
+}
+
+// CreditInsight's description of the merchant's activity.
+enum MerchantLabel {
+  MERCHANT_LABEL_UNSPECIFIED = 0;
+  MERCHANT_LABEL_UNKNOWN = 1;
+  MERCHANT_LABEL_GROCERY_RETAILER = 2;
+  MERCHANT_LABEL_FOOD_SERVICE = 3;
+  MERCHANT_LABEL_MOTOR_FUEL_RETAILER = 4;
+  MERCHANT_LABEL_GAMBLING_OPERATOR = 5;
+  MERCHANT_LABEL_DEBT_COLLECTION_AGENCY = 6;
+  MERCHANT_LABEL_AIR_CARRIER = 7;
+  MERCHANT_LABEL_LODGING_PROVIDER = 8;
+  MERCHANT_LABEL_AUTO_RENTAL_PROVIDER = 9;
+  MERCHANT_LABEL_EV_CHARGING_PROVIDER = 10;
+  MERCHANT_LABEL_UTILITY_PROVIDER = 11;
+}
+
+message VisaMccMatch {
+  string code = 1;
+  string title = 2;
+  // Physical page number in the PDF, counting the cover as page one.
+  uint32 pdf_page = 3;
+  string catalogue_edition = 4;
 }
 
 message MerchantCategory {
+  reserved 2;
+  reserved "category";
+
   string descriptor_id = 1;
-  Category category = 2;
+  // Source of the Visa match.
   CategorySource source = 3;
+  // Echoes the request's original value and presence.
+  optional string merchant_category_code = 4;
+  // Present for exact matches in the pinned Visa catalogue.
+  VisaMccMatch visa_mcc_match = 5;
+  MerchantLabel merchant_label = 6;
+  CategorySource merchant_label_source = 7;
 }
 
 message CategorizeMerchantsResponse {

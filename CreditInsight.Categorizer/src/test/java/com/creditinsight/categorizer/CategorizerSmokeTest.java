@@ -2,7 +2,13 @@ package com.creditinsight.categorizer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.creditinsight.categorization.v1.*;
+import com.creditinsight.categorization.v1.CategorizeMerchantsRequest;
+import com.creditinsight.categorization.v1.CategorySource;
+import com.creditinsight.categorization.v1.MerchantCategorizationServiceGrpc;
+import com.creditinsight.categorization.v1.MerchantCategory;
+import com.creditinsight.categorization.v1.MerchantDescriptor;
+import com.creditinsight.categorization.v1.MerchantLabel;
+import com.creditinsight.categorization.v1.VisaMccMatch;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.health.v1.HealthCheckRequest;
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus;
@@ -18,25 +24,67 @@ class CategorizerSmokeTest {
     private int port;
 
     @Test
-    void reportsHealthyAndReturnsUnknownForEachDescriptor() {
+    void reportsHealthyAndReturnsVisaEvidenceAndMerchantLabels() {
         var channel = ManagedChannelBuilder.forAddress("localhost", port).usePlaintext().build();
         try {
             var health = HealthGrpc.newBlockingStub(channel).withDeadlineAfter(5, TimeUnit.SECONDS)
                     .check(HealthCheckRequest.getDefaultInstance());
             assertThat(health.getStatus()).isEqualTo(ServingStatus.SERVING);
             var request = CategorizeMerchantsRequest.newBuilder()
-                    .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("first").setText("Shop"))
-                    .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("second").setText("Cafe"))
+                    .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("grocer")
+                            .setMerchantCategoryCode("5411"))
+                    .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("bank")
+                            .setText("Bank").setMerchantCategoryCode("6012"))
+                    .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("leading-zero")
+                            .setMerchantCategoryCode("0742"))
+                    .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("omitted").setText("Shop"))
+                    .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("empty")
+                            .setMerchantCategoryCode(""))
+                    .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("malformed")
+                            .setMerchantCategoryCode(" 5411 "))
+                    .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("unlisted")
+                            .setMerchantCategoryCode("0000"))
                     .build();
             var response = MerchantCategorizationServiceGrpc.newBlockingStub(channel)
                     .withDeadlineAfter(5, TimeUnit.SECONDS).categorizeMerchants(request);
             assertThat(response.getResultsList()).containsExactlyInAnyOrder(
-                    MerchantCategory.newBuilder().setDescriptorId("first").setCategory(Category.CATEGORY_UNKNOWN)
-                            .setSource(CategorySource.CATEGORY_SOURCE_UNKNOWN).build(),
-                    MerchantCategory.newBuilder().setDescriptorId("second").setCategory(Category.CATEGORY_UNKNOWN)
-                            .setSource(CategorySource.CATEGORY_SOURCE_UNKNOWN).build());
+                    unknownResult("grocer").setMerchantCategoryCode("5411")
+                            .setSource(CategorySource.CATEGORY_SOURCE_MCC)
+                            .setMerchantLabel(MerchantLabel.MERCHANT_LABEL_GROCERY_RETAILER)
+                            .setMerchantLabelSource(CategorySource.CATEGORY_SOURCE_MCC)
+                            .setVisaMccMatch(VisaMccMatch.newBuilder()
+                                    .setCode("5411")
+                                    .setTitle("Grocery Stores and Supermarkets")
+                                    .setPdfPage(63)
+                                    .setCatalogueEdition("October 2026")).build(),
+                    unknownResult("bank").setMerchantCategoryCode("6012")
+                            .setSource(CategorySource.CATEGORY_SOURCE_MCC)
+                            .setVisaMccMatch(VisaMccMatch.newBuilder()
+                                    .setCode("6012")
+                                    .setTitle("Financial Institutions – Merchandise, Services, and Debt Repayment")
+                                    .setPdfPage(83)
+                                    .setCatalogueEdition("October 2026")).build(),
+                    unknownResult("leading-zero").setMerchantCategoryCode("0742")
+                            .setSource(CategorySource.CATEGORY_SOURCE_MCC)
+                            .setVisaMccMatch(VisaMccMatch.newBuilder()
+                                    .setCode("0742")
+                                    .setTitle("Veterinary Services")
+                                    .setPdfPage(27)
+                                    .setCatalogueEdition("October 2026")).build(),
+                    unknownResult("omitted").build(),
+                    unknownResult("empty").setMerchantCategoryCode("").build(),
+                    unknownResult("malformed").setMerchantCategoryCode(" 5411 ").build(),
+                    unknownResult("unlisted").setMerchantCategoryCode("0000").build());
         } finally {
             channel.shutdownNow();
         }
+    }
+
+    private static MerchantCategory.Builder unknownResult(String descriptorId) {
+        return MerchantCategory.newBuilder()
+                .setDescriptorId(descriptorId)
+                .setSource(CategorySource.CATEGORY_SOURCE_UNKNOWN)
+                .setMerchantLabel(MerchantLabel.MERCHANT_LABEL_UNKNOWN)
+                .setMerchantLabelSource(CategorySource.CATEGORY_SOURCE_UNKNOWN);
     }
 }
