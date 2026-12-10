@@ -1,0 +1,82 @@
+# Session note: deterministic flags on categories (2026-12-10)
+
+CRED-37. The Confluence page "Transaction categories and analysis flags" holds the resulting definitions; this note
+holds why they look the way they do.
+
+## Categorizer seam before a categorization source
+
+Where categories are produced is undecided (CRED-34: Analyser component, Categorizer service, or enrichment before
+the Analyser). The rules depend only on `TransactionCategorizer`, which returns one `CategorizedTransaction` per input
+transaction, in order. The coordinator rejects a categorizer that drops or reorders transactions, because a flag that
+lists the wrong transaction IDs is worse than a failed analysis.
+
+The first implementation returned `UNKNOWN` for everything. That made every category rule dead in a real run, so it
+was replaced by `KeywordCategorizer`, a deliberately small prototype: operator names, inkasso, `LØN`, børne- og
+ungeydelse. Whole-word matching (`(?<![\p{L}\p{N}])…(?![\p{L}\p{N}])`) keeps `comeon` out of `WELCOMEON`. Trustly
+only matches through the operator name in its text (`TRUSTLY *MRGREEN.DK`), which gives the Confluence processor rule
+for free. Salary detection exists only so the gambling share of income has a denominator.
+
+## Order of flags
+
+`DEBT_COLLECTION` came first: no thresholds, no open questions, and a single category match, so `UNKNOWN` handling is
+trivial. Gambling came second because the Mock ASPSP personas were built for it.
+
+## Gambling calibration
+
+Metrics simulated over the last 90 days to 2026-12-03 before choosing thresholds:
+
+| Persona | Share of income | Days/month | Days with ≥3 deposits | Trend |
+|---|---|---|---|---|
+| Mikkel | 60.5% | 13 | 15 | 2.2× |
+| Mette | 1.4% | 3.4 | 0 | 1.6× |
+| Sofie, Henrik | – | – | – | – |
+
+- Gambling days are per month, not per period, so the threshold does not depend on the window length.
+- The trend only raises an already Medium flag. Mette's trend is 1.6× on about 370 DKK a month; on its own it would
+  push small, stable gambling to High. The real-flow run on 2026-12-10 (period from 11 September) gave Mikkel 1.8×
+  instead of 2.2×: the trend moves with the window.
+- Mette: the persona README said the flag should stay silent; Confluence raises Info for any gambling. Confluence won.
+  The contract has no Info severity, so Info is Low.
+- The explanation counts counterparties, not operators: Trustly is a processor.
+
+## Income irregularity (not built)
+
+`INCOME_IRREGULAR` compares monthly income with the median. A 90-day window counted from today contains two whole
+calendar months; partial months hold either a whole salary or none, so a partial last month reads as "no income" for
+every applicant. 30-day blocks counted back from the period end hold one end-of-month salary each, but a payday moved by
+a weekend can cross a block boundary. Both were judged too imprecise. A pay-cycle approach (compare recurring income
+payments by payer, and detect a missed payment from the gap since the last one) is the candidate to evaluate next.
+
+No persona has irregular income; a job-loss persona (salary to dagpenge, about −35%) was proposed for the generator.
+
+## Gotcha: `mvnw clean` under a running AppHost
+
+The AppHost runs the Analyser with `spring-boot:run` from `target/classes`. Running `mvnw clean verify` while it runs
+replaces the classes underneath the live process; lazily loaded classes then mix old and new code, and the API returns
+502 "The analysis service failed". Restart the AppHost after building, or build without `clean`.
+
+## Budget figures and budget flags (commit e6c604c)
+
+- **Why a third flag beside Confluence's two.** By the Confluence definition (income − fixed), Henrik, the
+  overspending persona, raised nothing: his fixed costs are about 41% of income. His problem is variable spending that
+  pushes him into his overdraft every month. `SPENDING_EXCEEDS_INCOME` (income − fixed − variable < 0, Medium) catches
+  him. His persona README said `NEGATIVE_DISPOSABLE`, which was wrong for his data and has been corrected.
+- **One flag per currency.** The three are nested: negative disposable implies negative remaining. Raising all of them
+  would say the same thing twice, so only the most severe is raised.
+- **No flag without categorized income.** With the keyword categorizer, an income it misses (a salary without the word
+  LØN) would make every budget look negative. Silence is the safer failure for a prototype.
+- **Own-account transfer pairing.** Without it, Sofie's 5,000 DKK monthly transfer to savings counted as variable
+  spending (36k instead of 21k). Pairing requires an `UNKNOWN` debit and credit, equal amount and currency, different
+  account IDs, at most 3 days apart; nearest date wins, each transaction pairs once. It does not catch transfers to an
+  own account that is not part of the consent.
+- **A-kasse as INSURANCE.** The taxonomy already lists a-kasse under insurance; the non-goals forbid any category that
+  reveals union membership, so "3F A-KASSE OG FAGFORENING" is INSURANCE, not SUBSCRIPTION.
+- **Period totals, not months.** Same reason the income-month bucketing was rejected: calendar months in a 90-day window
+  are partial. The cost is that a window with one more rent than salary skews the result by up to a month's amount.
+  Recorded as an open question on Confluence.
+- **Why 50% fixed-cost share.** Provisional. Mette, the persona with the tightest fixed costs, is at 49% and should not
+  be flagged; nothing in the personas tests the high side, which `BudgetRulesTest` covers instead.
+- **Overflow order.** `CurrencyTotals.calculate` must run before categorizing: it rejects overflowing input as
+  `INVALID_ARGUMENT`. Running the budget first threw `ArithmeticException`, which gRPC reported as `UNKNOWN`.
+- **Building .NET while the AppHost runs.** The running API locks its DLLs. `dotnet test --artifacts-path <scratch dir>`
+  builds into a separate folder and avoids the lock.
