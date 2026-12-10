@@ -98,7 +98,7 @@ message CurrencyTotal {
 
 // A finding that explains itself and points to the transactions behind it.
 message AnalysisFlag {
-  // Stable identifier of the rule that raised the flag, e.g. "GAMBLING_SPEND".
+  // Stable identifier of the rule that raised the flag, e.g. "GAMBLING".
   string rule_id = 1;
   // Human-readable explanation of why the flag was raised.
   string explanation = 2;

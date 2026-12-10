@@ -46,5 +46,10 @@ public enum Category {
     QUICK_LOAN_REPAYMENT,
     BUY_NOW_PAY_LATER,
     DEBT_COLLECTION,
-    PENALTY_FEES
+    PENALTY_FEES;
+
+    /** True for the categories whose budget role is Income. Winnings, refunds and transfers are not income. */
+    public boolean isIncome() {
+        return name().startsWith("INCOME_");
+    }
 }

@@ -1,9 +1,11 @@
 package com.creditinsight.analyser.analysis;
 
 import com.creditinsight.analyser.analysis.categorization.TransactionCategorizer;
-import com.creditinsight.analyser.analysis.categorization.UnknownCategorizer;
+import com.creditinsight.analyser.analysis.categorization.KeywordCategorizer;
 import com.creditinsight.analyser.analysis.rules.AnalysisRule;
 import com.creditinsight.analyser.analysis.rules.DebtCollectionRule;
+import com.creditinsight.analyser.analysis.rules.GamblingRule;
+import com.creditinsight.analyser.analysis.rules.GamblingThresholds;
 import com.creditinsight.analyser.analysis.rules.PossibleAccountTransferRule;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
@@ -17,9 +19,12 @@ class AnalysisConfiguration {
     @Bean
     AnalysisRule debtCollectionRule() { return new DebtCollectionRule(); }
 
-    /** Every transaction is UNKNOWN until a categorization source is integrated (CRED-36). */
     @Bean
-    TransactionCategorizer transactionCategorizer() { return new UnknownCategorizer(); }
+    AnalysisRule gamblingRule() { return new GamblingRule(GamblingThresholds.PROVISIONAL); }
+
+    /** A keyword prototype until the real categorization source is integrated (CRED-34, CRED-36). */
+    @Bean
+    TransactionCategorizer transactionCategorizer() { return new KeywordCategorizer(); }
 
     @Bean
     AnalysisCoordinator analysisCoordinator(TransactionCategorizer categorizer, List<AnalysisRule> rules) {

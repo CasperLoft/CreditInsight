@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.creditinsight.analyser.analysis.categorization.TransactionCategorizer;
-import com.creditinsight.analyser.analysis.categorization.UnknownCategorizer;
+import com.creditinsight.analyser.analysis.categorization.KeywordCategorizer;
 import com.creditinsight.analyser.analysis.model.AnalysisPeriod;
 import com.creditinsight.analyser.analysis.model.AnalysisResult;
 import com.creditinsight.analyser.analysis.model.CategorizedTransaction;
@@ -19,7 +19,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class AnalysisCoordinatorTest {
-    private final AnalysisCoordinator coordinator = new AnalysisCoordinator(new UnknownCategorizer(),
+    private final AnalysisCoordinator coordinator = new AnalysisCoordinator(new KeywordCategorizer(),
             List.of(new PossibleAccountTransferRule(), new DebtCollectionRule()));
 
     @Test

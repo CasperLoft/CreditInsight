@@ -4,8 +4,6 @@ import com.creditinsight.analyser.analysis.model.AnalysisFlag;
 import com.creditinsight.analyser.analysis.model.CategorizedTransaction;
 import com.creditinsight.analyser.analysis.model.Category;
 import com.creditinsight.analyser.analysis.model.FlagSeverity;
-import java.math.BigDecimal;
-import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -38,19 +36,9 @@ public final class DebtCollectionRule implements AnalysisRule {
         Map<String, Long> totals = matches.stream().collect(Collectors.toMap(
                 t -> t.transaction().currency(), t -> t.transaction().amountMinor(), Math::addExact, TreeMap::new));
         String amounts = totals.entrySet().stream()
-                .map(e -> format(e.getValue(), e.getKey()))
+                .map(e -> Amounts.format(e.getValue(), e.getKey()))
                 .collect(Collectors.joining(", "));
         return "%d transaction%s with debt collection (inkasso or Gældsstyrelsen) in the period, totalling %s."
                 .formatted(matches.size(), matches.size() == 1 ? "" : "s", amounts);
-    }
-
-    private static String format(long amountMinor, String currency) {
-        int digits;
-        try {
-            digits = Math.max(Currency.getInstance(currency).getDefaultFractionDigits(), 0);
-        } catch (IllegalArgumentException e) {
-            digits = 2;
-        }
-        return BigDecimal.valueOf(amountMinor).movePointLeft(digits).toPlainString() + " " + currency;
     }
 }

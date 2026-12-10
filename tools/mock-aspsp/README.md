@@ -58,7 +58,7 @@ Last 90 days: spending is 64% of income, and there is no gambling and no overdra
 | Lønkonto        | `CACC` | `DK6895700031884520` | `SL`     |
 | Opsparingskonto | `SVGS` | `DK6795700031884538` | `SO`     |
 
-### Mette Andersen: recreational gambling below the flag
+### Mette Andersen: recreational gambling, low severity
 
 `generate_dk_light_gambling.py` → `mock-aspsp-dk-light-gambling.json`
 
@@ -66,7 +66,8 @@ Mette is 41 and works as a pedagogue in Vejle; she is a single mother. Her incom
 quarterly child benefit (Børne- og ungeydelse) from Udbetaling Danmark. She has a Danske Spil lotto subscription, a
 50–200 DKK Bet365 bet on about half of the weekends (one deposit each time), and a scratch card most months. That is
 about 400 DKK a month, with no growth, no re-deposits and no transfers from savings. She is the counterpart to Mikkel:
-the gambling flag should **stay silent**, which shows where the threshold sits.
+the gambling flag should be raised at **low** severity only, which shows where the medium threshold sits. Any
+gambling raises the flag, as the Confluence flag definition says.
 
 Last 90 days: 1,068 DKK staked (1.4% of income), 260 DKK won, and spending is 83% of income.
 

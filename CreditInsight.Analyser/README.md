@@ -105,8 +105,20 @@ flag or sets its severity.
 
 Categories come through the `categorization.TransactionCategorizer` interface, which returns one result per
 transaction in the same order (the coordinator rejects anything else). Where categories are produced is not decided
-yet (CRED-34), so the only implementation is `UnknownCategorizer`: every transaction is `UNKNOWN`, and category rules
-raise nothing in a real run until a categorization source is integrated (CRED-36). Tests supply categories directly.
+yet (CRED-34), so the implementation is a prototype, `KeywordCategorizer`, that matches a few deterministic patterns
+in the counterparty and description:
+
+| Pattern | Category |
+|---|---|
+| A gambling operator licensed in Denmark, by brand or company name (LeoVegas, Bet365/Hillside, Unibet/Trannel, Danske Spil, Mr Green and others) | `GAMBLING` (debit), `GAMBLING_WINNINGS` (credit) |
+| An inkasso agency or Gældsstyrelsen (debits only) | `DEBT_COLLECTION` |
+| A credit whose description has the word `LØN` | `INCOME_SALARY` |
+| Børne- og ungeydelse | `INCOME_PUBLIC_BENEFIT` |
+| Anything else | `UNKNOWN` |
+
+A payment processor such as Trustly is gambling only when the text names an operator. Names match as whole words, so a
+short brand never matches inside another word. Replace the bean in `AnalysisConfiguration` when the real source is
+integrated (CRED-36); the rules do not change.
 
 `UNKNOWN` means no category could be assigned with confidence. No rule treats it as any other category.
 
@@ -119,12 +131,45 @@ own: flags support the employee who assesses the guarantee.
 | Code | Raised when | Severity | Transactions listed |
 |---|---|---|---|
 | `DEBT_COLLECTION` | Any transaction is categorized `DEBT_COLLECTION` (inkasso agencies, Gældsstyrelsen) | High | All `DEBT_COLLECTION`, in input order |
+| `GAMBLING` | Any transaction is categorized `GAMBLING` | Low, Medium or High (see below) | All `GAMBLING` and `GAMBLING_WINNINGS`, in input order |
 | `POSSIBLE_ACCOUNT_TRANSFER` | The description contains `overførsel, konto nr` (see below) | Medium | The matching transaction, one flag each |
 
 `DEBT_COLLECTION` raises one flag per analysis. Its explanation gives the number of transactions and their total per
 currency, for example *2 transactions with debt collection (inkasso or Gældsstyrelsen) in the period, totalling
 1750.50 DKK.* It has no thresholds. Credits categorized `DEBT_COLLECTION` count too: any contact with debt collection
 is worth reviewing.
+
+### Gambling
+
+`GamblingRule` raises one flag when any transaction is `GAMBLING`. It describes spending; it does not assess gambling
+addiction. Winnings never count as income: they only reduce the net loss. Amounts are compared per currency.
+
+| Metric | Definition |
+|---|---|
+| Monthly spend | Sum of `GAMBLING` × 30.4375 ÷ days in the period |
+| Share of income | Sum of `GAMBLING` ÷ sum of credits in an `INCOME_*` category, same currency. Not available without income; `UNKNOWN` credits are never income. |
+| Net | `GAMBLING` − `GAMBLING_WINNINGS` over the period |
+| Gambling days per month | Distinct days with a `GAMBLING` transaction × 30.4375 ÷ days in the period |
+| Trend | `GAMBLING` in the last third of the period ÷ the first third |
+| Repeat-deposit days | Days with `repeatDepositCount` or more `GAMBLING` transactions |
+
+Severity, with the thresholds in `GamblingThresholds.PROVISIONAL`. The values are open on Confluence and were picked
+against the Mock ASPSP personas:
+
+| Severity | Raised when |
+|---|---|
+| High | Share of income ≥ 15%, or 3 or more days with 3 or more deposits, or a trend ≥ 2× when already Medium |
+| Medium | Share of income ≥ 5%, or ≥ 5 gambling days per month |
+| Low | Any other gambling (Confluence's *Info*; the contract has no info severity) |
+
+The trend only raises an already Medium flag, because small amounts make it noisy. With the personas (last 90 days to
+2026-12-03), Mikkel is High (59% of income, 15 repeat-deposit days, trend 2.2×), Mette is Low (1.4%, 3.4 days a
+month) and Sofie and Henrik raise nothing. The explanation reads, for Mikkel: *Gambling: 14875 DKK per month on
+average (59.4% of income) with 5 counterparties on 38 days. Net over the period: loss of 26518 DKK. DKK spending
+changed 2.2× from the first to the last third of the period. 15 days had 3 or more deposits.*
+
+Open on Confluence: whether gambling should be a flag of its own at all, which needs DPIA evidence that it predicts
+risk beyond the amount spent.
 
 ## Possible account transfer rule
 
