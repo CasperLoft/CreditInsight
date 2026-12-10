@@ -66,7 +66,10 @@ public sealed class AnalyserSmokeTests
         Assert.Equal(AnalysisStatus.Completed, result.Status);
         Assert.Equal(4, result.Summary.TransactionCount);
         // In: 1.00. Out: 10.00 + 500.00 + 75.00.
-        Assert.Equal([new CurrencyTotal("DKK", 100, 58_500, -58_400)], result.Summary.CurrencyTotals);
+        // No transaction is categorized as income, so all debits are other spending.
+        Assert.Equal(
+            [new CurrencyTotal("DKK", 100, 58_500, -58_400, new CurrencyBudget(0, 0, 58_500, 0, -58_500))],
+            result.Summary.CurrencyTotals);
         // The synthetic transactions have no dates.
         Assert.Null(result.Summary.Period);
         Assert.Collection(result.Flags,

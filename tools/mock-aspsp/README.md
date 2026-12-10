@@ -85,7 +85,8 @@ commission. Rent is about a third of income, and he has eight streaming and othe
 nights out every weekend, online shopping and two Klarna instalment plans. He has no savings account. His
 spending exceeds his income, so he uses his 15,000 DKK overdraft before every payday; a few card payments are declined
 at the limit and do not appear in the data. Overdraft interest is charged at quarter end. Should raise
-`NEGATIVE_DISPOSABLE` and unusual spending, and **never** the gambling flag.
+`SPENDING_EXCEEDS_INCOME` and unusual spending, and **never** the gambling flag. His fixed costs alone stay below his
+income, so `NEGATIVE_DISPOSABLE` is not raised.
 
 Last 90 days: spending is 107% of income, and the lowest balance is −14,970 DKK.
 

@@ -1,5 +1,6 @@
 package com.creditinsight.analyser.analysis;
 
+import com.creditinsight.analyser.analysis.model.CurrencyBudget;
 import com.creditinsight.analyser.analysis.model.FlagSeverity;
 import com.creditinsight.analyser.analysis.model.Transaction;
 import com.creditinsight.analyser.analysis.model.TransactionDirection;
@@ -11,6 +12,9 @@ import com.creditinsight.analysis.v1.CurrencyTotal;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /** Maps the shared contract to the transport-independent analysis coordinator. */
@@ -25,10 +29,19 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
         List<Transaction> transactions = request.getTransactionsList().stream().map(GrpcTransactionAnalyser::toModel).toList();
         var result = coordinator.analyse(request.getAnalysisId(), transactions);
         var summary = AnalysisSummary.newBuilder().setTransactionCount(result.transactionCount());
+        Map<String, CurrencyBudget> budgets = result.budgets().stream()
+                .collect(Collectors.toMap(CurrencyBudget::currency, Function.identity()));
         for (var total : result.currencyTotals()) {
-            summary.addCurrencyTotals(CurrencyTotal.newBuilder().setCurrency(total.currency())
+            var contract = CurrencyTotal.newBuilder().setCurrency(total.currency())
                     .setTotalInMinor(total.totalInMinor()).setTotalOutMinor(total.totalOutMinor())
-                    .setDiscretionaryMinor(total.discretionaryMinor()));
+                    .setDiscretionaryMinor(total.discretionaryMinor());
+            CurrencyBudget budget = budgets.get(total.currency());
+            if (budget != null) {
+                contract.setIncomeMinor(budget.incomeMinor()).setFixedCostsMinor(budget.fixedMinor())
+                        .setVariableSpendingMinor(budget.variableMinor())
+                        .setDisposableMinor(budget.disposableMinor()).setRemainingMinor(budget.remainingMinor());
+            }
+            summary.addCurrencyTotals(contract);
         }
         if (result.period() != null) {
             // LocalDate.toString() is ISO 8601 (yyyy-MM-dd), the format the contract uses.

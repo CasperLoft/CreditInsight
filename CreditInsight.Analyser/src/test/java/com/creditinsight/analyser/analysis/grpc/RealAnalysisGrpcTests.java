@@ -45,6 +45,8 @@ class RealAnalysisGrpcTests {
             // Two debits of 500 and credits of 500 and 2,000, all in DKK.
             assertThat(result.getSummary().getCurrencyTotalsList()).containsExactly(CurrencyTotal.newBuilder()
                     .setCurrency("DKK").setTotalInMinor(2_500).setTotalOutMinor(1_000).setDiscretionaryMinor(1_500)
+                    // No credit is categorized as income, and the two uncategorized debits are other spending.
+                    .setVariableSpendingMinor(1_000).setRemainingMinor(-1_000)
                     .build());
             // tx-4 has only a value date, which is used when the booking and transaction dates are missing.
             assertThat(result.getSummary().getPeriodStart()).isEqualTo("2026-09-01");

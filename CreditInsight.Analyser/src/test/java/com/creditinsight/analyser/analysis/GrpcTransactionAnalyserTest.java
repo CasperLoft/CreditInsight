@@ -29,8 +29,32 @@ class GrpcTransactionAnalyserTest {
         });
     }
 
-    private static Transaction transaction(String id) {
+    private static Transaction.Builder transaction(String id) {
         return Transaction.newBuilder().setTransactionId(id).setAccountId("account-a").setAmountMinor(100)
-                .setCurrency("DKK").setDirection(TransactionDirection.TRANSACTION_DIRECTION_DEBIT).build();
+                .setCurrency("DKK").setDirection(TransactionDirection.TRANSACTION_DIRECTION_DEBIT);
+    }
+
+    @Test
+    void mapsTheBudgetOfEachCurrencyToItsTotal() {
+        var analyser = new GrpcTransactionAnalyser(new AnalysisCoordinator(
+                txs -> txs.stream().map(t -> new CategorizedTransaction(t, switch (t.transactionId()) {
+                    case "salary" -> Category.INCOME_SALARY;
+                    case "rent" -> Category.HOUSING_RENT;
+                    default -> Category.GROCERIES;
+                })).toList(),
+                List.of()));
+
+        var result = analyser.analyse(AnalysisRequest.newBuilder().setAnalysisId("analysis-1")
+                .addTransactions(transaction("salary").setDirection(TransactionDirection.TRANSACTION_DIRECTION_CREDIT)
+                        .setAmountMinor(3_000_000))
+                .addTransactions(transaction("rent").setAmountMinor(1_000_000))
+                .addTransactions(transaction("food").setAmountMinor(500_000)).build());
+
+        var total = result.getSummary().getCurrencyTotals(0);
+        assertThat(total.getIncomeMinor()).isEqualTo(3_000_000);
+        assertThat(total.getFixedCostsMinor()).isEqualTo(1_000_000);
+        assertThat(total.getVariableSpendingMinor()).isEqualTo(500_000);
+        assertThat(total.getDisposableMinor()).isEqualTo(2_000_000);
+        assertThat(total.getRemainingMinor()).isEqualTo(1_500_000);
     }
 }

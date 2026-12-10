@@ -71,15 +71,30 @@ count, the period, the currency totals and completed status; it does not assess 
 ## Currency totals
 
 `CurrencyTotals` sums `amountMinor` per currency: credits into `totalInMinor`, debits into `totalOutMinor`, both as
-non-negative minor units. `discretionaryMinor` is what is left to spend, `totalInMinor - totalOutMinor`, and is
-negative when more went out than came in. Fixed expenses (housing, rent, utilities) are not yet categorized, so for now
-it is the net cash flow; once they are, they are subtracted here, so the rule stays in one place.
+non-negative minor units. `discretionaryMinor` is the net cash flow, `totalInMinor - totalOutMinor`, and is negative
+when more went out than came in. It counts every transaction; the budget below is the categorized view.
 
 Currencies are never converted or combined, so there is one total per currency present, ordered by currency code; no
 transactions gives no totals. Codes are grouped case-insensitively and reported in upper case. A total that does not
 fit in a 64-bit integer is rejected with `INVALID_ARGUMENT` rather than wrapping.
 
 Transfers between the customer's own accounts count both in and out; nothing is excluded or categorized.
+
+## Budget
+
+`budget.Budgets` works out the budget per currency from the categories, in minor units over the analysed period, and
+the contract carries it on each `CurrencyTotal`:
+
+| Field | Definition |
+|---|---|
+| `income_minor` | Credits in an `INCOME_*` category. `UNKNOWN` credits, refunds, winnings, loan payouts and transfers are never income. |
+| `fixed_costs_minor` | Debits in a fixed-cost category: housing, utilities, insurance, childcare, fixed transport, loan and BNPL repayments, child support, tax, subscriptions, debt collection |
+| `variable_spending_minor` | Debits in a variable category, including `UNKNOWN` and gambling |
+| `disposable_minor` | Income − fixed costs |
+| `remaining_minor` | Income − fixed costs − variable spending |
+
+Debits in an Excluded category (own-account and person-to-person transfers, refunds) count nowhere. `Category.role()`
+holds each category's budget role, from the Confluence taxonomy.
 
 ## Period
 
@@ -114,6 +129,12 @@ in the counterparty and description:
 | An inkasso agency or Gældsstyrelsen (debits only) | `DEBT_COLLECTION` |
 | A credit whose description has the word `LØN` | `INCOME_SALARY` |
 | Børne- og ungeydelse | `INCOME_PUBLIC_BENEFIT` |
+| A Betalingsservice debit (`BS …`) for husleje | `HOUSING_RENT` |
+| A Betalingsservice debit for SFO, daginstitution, vuggestue, børnehave or dagpleje | `CHILDCARE` |
+| A Betalingsservice debit for a forsikring or an a-kasse | `INSURANCE` (an a-kasse never reveals union membership) |
+| A Betalingsservice debit for el, energi, varme, vand, internet, mobil or a known utility or telecom provider | `UTILITIES` |
+| A debit for a pendlerkort or periodekort | `TRANSPORT_FIXED` |
+| An otherwise `UNKNOWN` debit and credit of equal amount and currency, on two different accounts, at most 3 days apart | `TRANSFER_OWN_ACCOUNT` (both) |
 | Anything else | `UNKNOWN` |
 
 A payment processor such as Trustly is gambling only when the text names an operator. Names match as whole words, so a
@@ -132,6 +153,9 @@ own: flags support the employee who assesses the guarantee.
 |---|---|---|---|
 | `DEBT_COLLECTION` | Any transaction is categorized `DEBT_COLLECTION` (inkasso agencies, Gældsstyrelsen) | High | All `DEBT_COLLECTION`, in input order |
 | `GAMBLING` | Any transaction is categorized `GAMBLING` | Low, Medium or High (see below) | All `GAMBLING` and `GAMBLING_WINNINGS`, in input order |
+| `NEGATIVE_DISPOSABLE` | Fixed costs exceed income, per currency | High | All fixed-cost debits in the currency |
+| `HIGH_FIXED_COST_RATIO` | Fixed costs exceed 50% of income (provisional), and do not exceed income | Medium | All fixed-cost debits in the currency |
+| `SPENDING_EXCEEDS_INCOME` | Income − fixed costs − variable spending is negative, and fixed costs do not exceed income | Medium | None: a summary flag |
 | `POSSIBLE_ACCOUNT_TRANSFER` | The description contains `overførsel, konto nr` (see below) | Medium | The matching transaction, one flag each |
 
 `DEBT_COLLECTION` raises one flag per analysis. Its explanation gives the number of transactions and their total per
@@ -170,6 +194,21 @@ changed 2.2× from the first to the last third of the period. 15 days had 3 or m
 
 Open on Confluence: whether gambling should be a flag of its own at all, which needs DPIA evidence that it predicts
 risk beyond the amount spent.
+
+### Budget flags
+
+`NEGATIVE_DISPOSABLE`, `HIGH_FIXED_COST_RATIO` and `SPENDING_EXCEEDS_INCOME` read the budget above and decide on the
+period totals; the explanation gives monthly averages (× 30.4375 ÷ days in the period). At most one of them is raised
+per currency, the most severe. None is raised without categorized income in the currency, since a salary the
+categorizer missed would otherwise make every budget look negative. The fixed-cost share threshold is in
+`BudgetThresholds.PROVISIONAL`.
+
+Because the window is 90 days counted back from the fetch, it can hold one more rent payment than salary payments, or
+the other way round. Period totals then overstate or understate the budget by up to one month's amount.
+
+With the personas (last 90 days to 2026-12-03), Henrik raises `SPENDING_EXCEEDS_INCOME` (*Spending exceeds income by
+2202 DKK per month: income 30779 DKK, fixed costs 12488 DKK and other spending 20493 DKK.*), Mikkel raises it beside
+`GAMBLING`, and Sofie and Mette raise no budget flag. None reaches 50% fixed costs; Mette is closest at 49%.
 
 ## Possible account transfer rule
 

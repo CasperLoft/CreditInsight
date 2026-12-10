@@ -81,7 +81,13 @@ internal static class AnalysisContractMapper
                 total.Currency,
                 total.TotalInMinor,
                 total.TotalOutMinor,
-                total.DiscretionaryMinor)).ToList(),
+                total.DiscretionaryMinor,
+                new CurrencyBudget(
+                    total.IncomeMinor,
+                    total.FixedCostsMinor,
+                    total.VariableSpendingMinor,
+                    total.DisposableMinor,
+                    total.RemainingMinor))).ToList(),
             PeriodFromContract(summary));
 
     // The contract sets both dates or neither; anything else is a broken response, not a partial period.

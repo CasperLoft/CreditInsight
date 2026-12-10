@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.creditinsight.analyser.analysis.model.Category;
 import com.creditinsight.analyser.analysis.model.Transaction;
 import com.creditinsight.analyser.analysis.model.TransactionDirection;
+import java.time.LocalDate;
 import java.util.List;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -30,6 +32,18 @@ class KeywordCategorizerTest {
             DEBIT  | Mikkel Sørensen            | LØN TIL FERIE                           | UNKNOWN
             CREDIT | Udbetaling Danmark         | BØRNE- OG UNGEYDELSE UDBETALING DANMARK | INCOME_PUBLIC_BENEFIT
             DEBIT  | REMA 1000 TRØJBORG         | REMA 1000 TRØJBORG                      | UNKNOWN
+            DEBIT  | Østbo Boligforening        | BS HUSLEJE ØSTBO BOLIGFORENING          | HOUSING_RENT
+            DEBIT  | Vejle Kommune              | BS SFO-BETALING VEJLE KOMMUNE           | CHILDCARE
+            DEBIT  | Topdanmark                 | BS TOPDANMARK BILFORSIKRING             | INSURANCE
+            DEBIT  | 3F                         | BS 3F A-KASSE OG FAGFORENING            | INSURANCE
+            DEBIT  | Norlys                     | BS NORLYS EL                            | UTILITIES
+            DEBIT  | Call me                    | BS CALL ME                              | UTILITIES
+            DEBIT  | Andel Energi               | BS ANDEL ENERGI                         | UTILITIES
+            DEBIT  | Ukendt                     | BS FORENINGSKONTINGENT                  | UNKNOWN
+            DEBIT  | Elgiganten                 | ELGIGANTEN                              | UNKNOWN
+            DEBIT  | Netto                      | KØB HUSLEJE-BOG                         | UNKNOWN
+            DEBIT  | Midttrafik                 | MIDTTRAFIK PENDLERKORT                  | TRANSPORT_FIXED
+            CREDIT | Norlys                     | BS NORLYS EL                            | UNKNOWN
             """)
     void categorizesKnownPatternsAndLeavesTheRestUnknown(
             TransactionDirection direction, String counterparty, String description, Category expected) {
@@ -41,5 +55,49 @@ class KeywordCategorizerTest {
                     assertThat(result.transaction()).isSameAs(transaction);
                     assertThat(result.category()).isEqualTo(expected);
                 });
+    }
+
+    @Test
+    void pairsMirroredTransfersBetweenTheApplicantsOwnAccounts() {
+        var out = dated("out", "savings", TransactionDirection.DEBIT, 200_000, 10);
+        var in = dated("in", "salary", TransactionDirection.CREDIT, 200_000, 11);
+        var sameAccount = dated("same", "salary", TransactionDirection.CREDIT, 50_000, 10);
+        var sameAccountOut = dated("same-out", "salary", TransactionDirection.DEBIT, 50_000, 10);
+        var tooLate = dated("late", "savings", TransactionDirection.DEBIT, 70_000, 1);
+        var tooLateIn = dated("late-in", "salary", TransactionDirection.CREDIT, 70_000, 5);
+        var otherAmount = dated("other", "savings", TransactionDirection.DEBIT, 199_999, 10);
+
+        var result = categorizer.categorize(List.of(out, in, sameAccount, sameAccountOut, tooLate, tooLateIn,
+                otherAmount));
+
+        assertThat(result).extracting(r -> r.category()).containsExactly(
+                Category.TRANSFER_OWN_ACCOUNT, Category.TRANSFER_OWN_ACCOUNT, Category.UNKNOWN, Category.UNKNOWN,
+                Category.UNKNOWN, Category.UNKNOWN, Category.UNKNOWN);
+    }
+
+    @Test
+    void pairsEachTransactionOnceWithTheNearestDate() {
+        var out = dated("out", "savings", TransactionDirection.DEBIT, 200_000, 10);
+        var far = dated("far", "salary", TransactionDirection.CREDIT, 200_000, 7);
+        var near = dated("near", "salary", TransactionDirection.CREDIT, 200_000, 10);
+
+        assertThat(categorizer.categorize(List.of(out, far, near))).extracting(r -> r.category()).containsExactly(
+                Category.TRANSFER_OWN_ACCOUNT, Category.UNKNOWN, Category.TRANSFER_OWN_ACCOUNT);
+    }
+
+    @Test
+    void neverPairsTransactionsThatAlreadyHaveACategory() {
+        var stake = new Transaction("stake", "salary", null, 50_000, "DKK", TransactionDirection.DEBIT,
+                LocalDate.of(2026, 10, 1), null, null, "LeoVegas Gaming plc", List.of("LEOVEGAS.DK"));
+        var in = dated("in", "savings", TransactionDirection.CREDIT, 50_000, 0);
+
+        assertThat(categorizer.categorize(List.of(stake, in))).extracting(r -> r.category())
+                .containsExactly(Category.GAMBLING, Category.UNKNOWN);
+    }
+
+    private static Transaction dated(String id, String account, TransactionDirection direction, long amountMinor,
+                                     int day) {
+        return new Transaction(id, account, null, amountMinor, "DKK", direction, LocalDate.of(2026, 10, 1).plusDays(day),
+                null, null, null, List.of("Overførsel"));
     }
 }

@@ -32,7 +32,10 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
             AnalysisStatus.Completed,
             new AnalysisSummary(
                 3,
-                [new CurrencyTotal("NOK", 150_000, 4_250, 145_750), new CurrencyTotal("DKK", 0, 100, -100)],
+                [
+                    new CurrencyTotal("NOK", 150_000, 4_250, 145_750, new CurrencyBudget(150_000, 4_000, 250, 146_000, 145_750)),
+                    new CurrencyTotal("DKK", 0, 100, -100)
+                ],
                 new AnalysisPeriod(new DateOnly(2026, 9, 1), new DateOnly(2026, 11, 30))),
             [
                 new AnalysisFlag("SECOND_RULE", "Explained.", "Because.", FlagSeverity.High, []),

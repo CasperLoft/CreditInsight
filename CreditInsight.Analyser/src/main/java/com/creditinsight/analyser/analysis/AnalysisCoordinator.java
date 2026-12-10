@@ -1,16 +1,18 @@
 package com.creditinsight.analyser.analysis;
 
+import com.creditinsight.analyser.analysis.budget.Budgets;
 import com.creditinsight.analyser.analysis.categorization.TransactionCategorizer;
 import com.creditinsight.analyser.analysis.model.AnalysisFlag;
 import com.creditinsight.analyser.analysis.model.AnalysisResult;
 import com.creditinsight.analyser.analysis.model.CategorizedTransaction;
+import com.creditinsight.analyser.analysis.model.CurrencyTotal;
 import com.creditinsight.analyser.analysis.model.Transaction;
 import com.creditinsight.analyser.analysis.rules.AnalysisRule;
 import java.util.List;
 
 /**
- * Works out the period and per-currency totals of normalized transactions, categorizes them and runs the analysis
- * rules over the categorized transactions, independently of transport.
+ * Works out the period and per-currency totals of normalized transactions, categorizes them, works out the budget per
+ * currency and runs the analysis rules over the categorized transactions, independently of transport.
  */
 public final class AnalysisCoordinator {
     private final TransactionCategorizer categorizer;
@@ -25,12 +27,15 @@ public final class AnalysisCoordinator {
         if (analysisId == null || analysisId.isBlank()) {
             throw new IllegalArgumentException("analysisId must not be blank");
         }
+        // First: it rejects totals that overflow as invalid input. Budgets and rules sum subsets of the same amounts,
+        // so after this check they cannot overflow.
+        List<CurrencyTotal> totals = CurrencyTotals.calculate(transactions);
         List<CategorizedTransaction> categorized = categorize(transactions);
         List<AnalysisFlag> flags = rules.stream()
                 .flatMap(rule -> rule.evaluate(categorized).stream())
                 .toList();
         return new AnalysisResult(analysisId, transactions.size(), AnalysisPeriods.covering(transactions).orElse(null),
-                CurrencyTotals.calculate(transactions), flags);
+                totals, Budgets.calculate(categorized), flags);
     }
 
     /** Guards the categorizer contract: one result per transaction, in the same order. */
