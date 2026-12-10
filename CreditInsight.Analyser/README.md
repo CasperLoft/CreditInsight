@@ -58,8 +58,9 @@ grpcurl -plaintext -d '{"analysis_id":"3f2b8c1e-7a4d-4e9b-9c2a-1d5e6f7a8b9c","tr
 build keeps stale generated classes.
 
 ## Local configuration
-Override any setting with an environment variable, e.g. `SPRING_GRPC_SERVER_PORT=9091`. For a local settings
-file, create `src/main/resources/application-local.properties` (gitignored) and run with
+When running the Analyser outside Aspire, override its gRPC port with an environment variable, for example
+`SPRING_GRPC_SERVER_PORT=9092`. The Categorizer uses port 9091 by default. For a local settings file,
+create `src/main/resources/application-local.properties` (gitignored) and run with
 `--spring.profiles.active=local`.
 
 Package root: `com.creditinsight.analyser`.
