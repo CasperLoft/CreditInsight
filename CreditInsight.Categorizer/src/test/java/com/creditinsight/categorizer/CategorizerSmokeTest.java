@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest(properties = "spring.grpc.server.port=0")
+@SpringBootTest(properties = {"spring.grpc.server.port=0", "categorizer.ai.api-key=", "categorizer.ai.model="})
 class CategorizerSmokeTest {
     @LocalGrpcServerPort
     private int port;
@@ -47,6 +47,8 @@ class CategorizerSmokeTest {
                     .build();
             var response = MerchantCategorizationServiceGrpc.newBlockingStub(channel)
                     .withDeadlineAfter(5, TimeUnit.SECONDS).categorizeMerchants(request);
+            assertThat(response.hasIncomplete()).isTrue();
+            assertThat(response.getIncomplete()).isTrue();
             assertThat(response.getResultsList()).containsExactlyInAnyOrder(
                     unknownResult("grocer").setMerchantCategoryCode("5411")
                             .setSource(CategorySource.CATEGORY_SOURCE_MCC)

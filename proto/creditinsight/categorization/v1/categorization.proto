@@ -28,6 +28,7 @@ enum CategorySource {
   CATEGORY_SOURCE_UNSPECIFIED = 0;
   CATEGORY_SOURCE_UNKNOWN = 1;
   CATEGORY_SOURCE_MCC = 2;
+  CATEGORY_SOURCE_AI = 3;
 }
 
 // CreditInsight's description of the merchant's activity.
@@ -67,8 +68,13 @@ message MerchantCategory {
   VisaMccMatch visa_mcc_match = 5;
   MerchantLabel merchant_label = 6;
   CategorySource merchant_label_source = 7;
+  // Explanation for an accepted AI label; empty for other sources.
+  string explanation = 8;
 }
 
 message CategorizeMerchantsResponse {
   repeated MerchantCategory results = 1;
+  // Absent on older servers. True if any omitted-MCC descriptor could not be resolved.
+  // Unknown labels for supplied MCCs do not make the batch incomplete.
+  optional bool incomplete = 2;
 }
