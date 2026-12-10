@@ -93,14 +93,44 @@ data covers, not the lookback window the API asked the bank for.
 `analysis.model.Transaction` is the provider-neutral input to every rule: a stable `transactionId`, account ID,
 optional `entryReference`, absolute `amountMinor` in minor units, currency, `TransactionDirection` (credit or debit),
 optional booking, transaction and value dates, optional counterparty, and the description lines in their original
-order. Amounts and directions are kept separate, and nothing is categorized. The Analyser does not know about
-provider pages or the stored raw data; flags point at transactions by `transactionId` alone.
+order. Amounts and directions are kept separate. The Analyser does not know about provider pages or the stored raw
+data; flags point at transactions by `transactionId` alone.
+
+## Categories
+
+Rules read categorized transactions (`CategorizedTransaction`): each transaction with exactly one `Category` from the
+closed list on the Confluence page *Transaction categories and analysis flags* (taxonomy version 2). Rules decide on
+the category only, never on the bank text, and are deterministic: AI may help assign categories, but never raises a
+flag or sets its severity.
+
+Categories come through the `categorization.TransactionCategorizer` interface, which returns one result per
+transaction in the same order (the coordinator rejects anything else). Where categories are produced is not decided
+yet (CRED-34), so the only implementation is `UnknownCategorizer`: every transaction is `UNKNOWN`, and category rules
+raise nothing in a real run until a categorization source is integrated (CRED-36). Tests supply categories directly.
+
+`UNKNOWN` means no category could be assigned with confidence. No rule treats it as any other category.
+
+## Flags
+
+Each flag has a rule code, an explanation with the figures behind it, the reason (the rule that triggered), a severity
+(`LOW`, `MEDIUM` or `HIGH`), and the IDs of every transaction that caused it. No flag rejects an application on its
+own: flags support the employee who assesses the guarantee.
+
+| Code | Raised when | Severity | Transactions listed |
+|---|---|---|---|
+| `DEBT_COLLECTION` | Any transaction is categorized `DEBT_COLLECTION` (inkasso agencies, Gældsstyrelsen) | High | All `DEBT_COLLECTION`, in input order |
+| `POSSIBLE_ACCOUNT_TRANSFER` | The description contains `overførsel, konto nr` (see below) | Medium | The matching transaction, one flag each |
+
+`DEBT_COLLECTION` raises one flag per analysis. Its explanation gives the number of transactions and their total per
+currency, for example *2 transactions with debt collection (inkasso or Gældsstyrelsen) in the period, totalling
+1750.50 DKK.* It has no thresholds. Credits categorized `DEBT_COLLECTION` count too: any contact with debt collection
+is worth reviewing.
 
 ## Possible account transfer rule
 
 `PossibleAccountTransferRule` examines each transaction's remittance information for the literal
 indicator `overførsel, konto nr`, ignoring case. It returns one `POSSIBLE_ACCOUNT_TRANSFER` flag
-per matching transaction, with a reason and the transaction's ID. It does not include the full
+per matching transaction, severity medium, with a reason and the transaction's ID. It does not include the full
 remittance text in the flag.
 
 This is a text-based review indicator, not proof of a transfer or that both accounts have the

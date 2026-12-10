@@ -1,5 +1,6 @@
 package com.creditinsight.analyser.analysis;
 
+import com.creditinsight.analyser.analysis.model.FlagSeverity;
 import com.creditinsight.analyser.analysis.model.Transaction;
 import com.creditinsight.analyser.analysis.model.TransactionDirection;
 import com.creditinsight.analysis.v1.AnalysisRequest;
@@ -40,7 +41,8 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
         for (var flag : result.flags()) {
             response.addFlags(com.creditinsight.analysis.v1.AnalysisFlag.newBuilder()
                     .setRuleId(flag.code()).setExplanation(flag.explanation()).setReason(flag.reason())
-                    .addTransactionIds(flag.transactionId()));
+                    .setSeverity(toContract(flag.severity()))
+                    .addAllTransactionIds(flag.transactionIds()));
         }
         return response.build();
     }
@@ -69,6 +71,14 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
             case TRANSACTION_DIRECTION_CREDIT -> TransactionDirection.CREDIT;
             case TRANSACTION_DIRECTION_DEBIT -> TransactionDirection.DEBIT;
             default -> throw new IllegalArgumentException("direction must be credit or debit");
+        };
+    }
+
+    private static com.creditinsight.analysis.v1.FlagSeverity toContract(FlagSeverity severity) {
+        return switch (severity) {
+            case LOW -> com.creditinsight.analysis.v1.FlagSeverity.FLAG_SEVERITY_LOW;
+            case MEDIUM -> com.creditinsight.analysis.v1.FlagSeverity.FLAG_SEVERITY_MEDIUM;
+            case HIGH -> com.creditinsight.analysis.v1.FlagSeverity.FLAG_SEVERITY_HIGH;
         };
     }
 

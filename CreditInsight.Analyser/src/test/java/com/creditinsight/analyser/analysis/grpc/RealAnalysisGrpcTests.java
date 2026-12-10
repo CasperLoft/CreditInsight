@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisStatus;
 import com.creditinsight.analysis.v1.CurrencyTotal;
+import com.creditinsight.analysis.v1.FlagSeverity;
 import com.creditinsight.analysis.v1.Transaction;
 import com.creditinsight.analysis.v1.TransactionAnalysisServiceGrpc;
 import com.creditinsight.analysis.v1.TransactionDirection;
@@ -53,6 +54,7 @@ class RealAnalysisGrpcTests {
             assertThat(first.getRuleId()).isEqualTo("POSSIBLE_ACCOUNT_TRANSFER");
             assertThat(first.getExplanation()).isNotBlank();
             assertThat(first.getReason()).contains("overførsel, konto nr");
+            assertThat(first.getSeverity()).isEqualTo(FlagSeverity.FLAG_SEVERITY_MEDIUM);
             assertThat(first.getTransactionIdsList()).containsExactly("tx-1");
             // A transaction without a bank reference is flagged the same way, by its ID.
             assertThat(result.getFlags(1).getTransactionIdsList()).containsExactly("tx-2");
