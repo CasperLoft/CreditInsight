@@ -155,6 +155,7 @@ public sealed class EnableBankingTransactionNormalizer(ILogger<EnableBankingTran
             valueDate,
             ReadCounterparty(node, direction),
             remittance,
+            ReadMerchantCategoryCode(node, provenance),
             provenance);
     }
 
@@ -336,6 +337,27 @@ public sealed class EnableBankingTransactionNormalizer(ILogger<EnableBankingTran
         !string.IsNullOrWhiteSpace(name.GetString())
             ? Shorten(name.GetString()!, TransactionColumnLimits.Counterparty)
             : null;
+
+    private string? ReadMerchantCategoryCode(JsonElement node, TransactionProvenance provenance)
+    {
+        if (!node.TryGetProperty("merchant_category_code", out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind == JsonValueKind.String &&
+            value.GetString() is { Length: TransactionColumnLimits.MerchantCategoryCode } code &&
+            code.All(char.IsAsciiDigit))
+        {
+            return code;
+        }
+
+        logger.LogWarning(
+            "Malformed merchant_category_code in account {AccountId}, page {PageOrder} index {Index}: expected four ASCII digits.",
+            provenance.AccountId, provenance.PageOrder, provenance.Index);
+        // Preserve presence so a supplied invalid value cannot become eligible for fallback.
+        return string.Empty;
+    }
 
     // The counterparty is descriptive only, so an overlong name is cut rather than failing the analysis. A cut
     // never splits a surrogate pair.

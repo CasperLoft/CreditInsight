@@ -26,6 +26,7 @@ public sealed class SqlTransactionRepository(CreditInsightDbContext dbContext) :
             TransactionDate = transaction.TransactionDate,
             ValueDate = transaction.ValueDate,
             Counterparty = transaction.Counterparty,
+            MerchantCategoryCode = transaction.MerchantCategoryCode is { Length: > 0 } code ? code : null,
             Description = transaction.RemittanceInformation.Count == 0
                 ? null
                 : string.Join('\n', transaction.RemittanceInformation),

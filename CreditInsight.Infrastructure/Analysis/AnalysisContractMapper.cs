@@ -39,6 +39,7 @@ internal static class AnalysisContractMapper
         if (transaction.ValueDate is { } valueDate) contract.ValueDate = FormatDate(valueDate);
         if (transaction.Counterparty is not null) contract.Counterparty = transaction.Counterparty;
         if (transaction.EntryReference is not null) contract.EntryReference = transaction.EntryReference;
+        if (transaction.MerchantCategoryCode is not null) contract.MerchantCategoryCode = transaction.MerchantCategoryCode;
         return contract;
     }
 

@@ -10,4 +10,5 @@ public static class TransactionColumnLimits
     public const int EntryReference = 256;
     public const int Currency = 8;
     public const int Counterparty = 512;
+    public const int MerchantCategoryCode = 4;
 }
