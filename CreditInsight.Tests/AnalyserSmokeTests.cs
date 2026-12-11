@@ -92,7 +92,7 @@ public sealed class AnalyserSmokeTests
         Assert.Equal("0742", categories[transactions[4].TransactionId].MerchantCategoryCode);
         Assert.Equal("0000", categories[transactions[5].TransactionId].MerchantCategoryCode);
 
-        if (Environment.GetEnvironmentVariable("CREDITINSIGHT_EXPECT_CATEGORIZER_UNAVAILABLE") == "1")
+        if (Environment.GetEnvironmentVariable("CREDITINSIGHT_EXPECT_COUNTERPARTIES_UNAVAILABLE") == "1")
         {
             Assert.Equal(CategorizationStatus.Unknown, result.CategorizationStatus);
             Assert.All(categories.Values, category => Assert.Equal("Unknown", category.MerchantLabel));

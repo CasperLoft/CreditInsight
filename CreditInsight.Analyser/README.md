@@ -59,7 +59,7 @@ build keeps stale generated classes.
 
 ## Local configuration
 When running the Analyser outside Aspire, override its gRPC port with an environment variable, for example
-`SPRING_GRPC_SERVER_PORT=9092`. The Categorizer uses port 9091 by default. For a local settings file,
+`SPRING_GRPC_SERVER_PORT=9092`. The Counterparties service uses port 9091 by default. For a local settings file,
 create `src/main/resources/application-local.properties` (gitignored) and run with
 `--spring.profiles.active=local`.
 
@@ -121,7 +121,7 @@ flag or sets its severity.
 
 Categories come through the `categorization.TransactionCategorizer` interface, which returns one result per
 transaction in the same order (the coordinator rejects anything else). The implementation, `KeywordCategorizer`, first
-uses the merchant label from the Categorizer (see *Merchant categorization* below), through `MerchantLabelCategories`:
+uses the merchant label from the Counterparties service (see *Merchant categorization* below), through `MerchantLabelCategories`:
 
 | Merchant label | Debit | Credit |
 |---|---|---|
@@ -137,7 +137,7 @@ uses the merchant label from the Categorizer (see *Merchant categorization* belo
 A credit from any other merchant may be a refund, so it gets no category from the label. A transaction with no label,
 an `UNKNOWN` label or a credit marked — above falls back to deterministic patterns in the description. No pattern
 names a merchant: recognizing gambling operators, inkasso agencies and utility providers by name belongs to the
-Categorizer, which does not do it yet.
+Counterparties service, which does not do it yet.
 
 | Pattern | Category |
 |---|---|
@@ -154,7 +154,7 @@ Categorizer, which does not do it yet.
 Words match as whole words, so a short word never matches inside another. Bank MCCs come mostly on card payments, so
 transfers, Betalingsservice debits and income get their category from the patterns, and gambling, debt collection
 and cash withdrawals are only recognized through an MCC (7800–7802 and 7995, 7322, 6010 and 6011). Until the
-Categorizer recognizes merchants by name, gambling payouts, gambling paid through Betalingsservice and debt collection paid by transfer or Betalingsservice stay
+Counterparties service recognizes merchants by name, gambling payouts, gambling paid through Betalingsservice and debt collection paid by transfer or Betalingsservice stay
 `UNKNOWN`.
 
 `UNKNOWN` means no category could be assigned with confidence. No rule treats it as any other category.
@@ -209,7 +209,7 @@ against the Mock ASPSP personas:
 | Low | Any other gambling (Confluence's *Info*; the contract has no info severity) |
 
 The trend only raises an already Medium flag, because small amounts make it noisy. With the personas (last 90 days of
-the generated data, ending 10 December 2026, or 8 December for Mette) and the Categorizer running, Mikkel is High
+the generated data, ending 10 December 2026, or 8 December for Mette) and the Counterparties service running, Mikkel is High
 (50.9% of income, 12 repeat-deposit days, trend 3.1×), Mette is Low (1.0%, 7 gambling days) and Sofie and Henrik raise
 nothing. Their gambling deposits carry MCC 7995; their payouts and Danske Spil subscriptions carry none, so they are
 not counted. The explanation reads, for Mikkel: *Gambling: 12327 DKK per month on average (50.9% of income) with 5
@@ -247,16 +247,16 @@ without representing one.
 
 ## Merchant categorization
 
-The Analyser calls the separate Categorizer synchronously before running rules. Configure
-`CATEGORIZER_ADDRESS` (default `localhost:9091`) and `CATEGORIZER_TIMEOUT` (default `PT5S`);
+The Analyser calls the separate Counterparties service synchronously before running rules. Configure
+`COUNTERPARTIES_ADDRESS` (default `localhost:9091`) and `COUNTERPARTIES_TIMEOUT` (default `PT5S`);
 Aspire supplies the endpoint. Transaction IDs must be unique within an analysis and are used as
 descriptor IDs. Results are joined by ID and exposed with the original MCC, Visa evidence,
 merchant label and its source and explanation. Missing, duplicate, unexpected, or inconsistent
 results and service failures produce unknown results and an unknown batch status. An older
-Categorizer response without `incomplete` also has unknown status. Existing totals and rules are unchanged.
+Counterparties service response without `incomplete` also has unknown status. Existing totals and rules are unchanged.
 
 AI is disabled by default at this boundary. Only explicitly synthetic test inputs may opt in: both
-`CATEGORIZER_SYNTHETIC_AI_ENABLED=true` on the Analyser and `synthetic_merchant_data=true` on the
+`COUNTERPARTIES_SYNTHETIC_AI_ENABLED=true` on the Analyser and `synthetic_merchant_data=true` on the
 analysis request are required. The opt-in is an assertion by the caller, not a detector; never enable
 it for real customer data. Only the counterparty is used as merchant text. An omitted MCC may be
 eligible for AI; a supplied MCC, including blank, invalid, unlisted, or unmapped values, never is.

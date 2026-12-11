@@ -3,12 +3,12 @@ package com.creditinsight.analyser.analysis;
 import static org.assertj.core.api.Assertions.*;
 import com.creditinsight.analyser.analysis.model.*;
 import com.creditinsight.analysis.v1.CategorizationStatus;
-import com.creditinsight.categorization.v1.*;
+import com.creditinsight.counterparties.v1.*;
 import io.grpc.Status;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-class MerchantCategorizerTest {
+class CounterpartiesClientTest {
     private static Transaction tx(String id, String mcc) {
         return new Transaction(id, "account", null, 100, "DKK", TransactionDirection.DEBIT,
                 null, null, null, "Synthetic Shop", List.of(), mcc, null);
@@ -22,7 +22,7 @@ class MerchantCategorizerTest {
     }
 
     @Test void joinsReorderedResultsAndRetainsMccAndUnknownStatus() {
-        var client = new MerchantCategorizer(false, request -> {
+        var client = new CounterpartiesClient(false, request -> {
             assertThat(request.getDescriptors(0).getText()).isEmpty();
             assertThat(request.getDescriptors(0).hasMerchantCategoryCode()).isTrue();
             assertThat(request.getDescriptors(1).hasMerchantCategoryCode()).isFalse();
@@ -39,14 +39,14 @@ class MerchantCategorizerTest {
     }
 
     @Test void syntheticTextRequiresBothOptInsAndPresenceIsPreserved() {
-        var client = new MerchantCategorizer(true, request -> {
+        var client = new CounterpartiesClient(true, request -> {
             assertThat(request.getDescriptors(0).getText()).isEqualTo("Synthetic Shop");
             assertThat(request.getDescriptors(0).hasMerchantCategoryCode()).isTrue();
             assertThat(request.getDescriptors(0).getMerchantCategoryCode()).isEmpty();
             return CategorizeMerchantsResponse.newBuilder().addResults(result(request.getDescriptors(0))).setIncomplete(true).build();
         });
         assertThat(client.categorize(List.of(tx("a", "")), true).status()).isEqualTo(CategorizationStatus.CATEGORIZATION_STATUS_INCOMPLETE);
-        var ordinary = new MerchantCategorizer(true, request -> {
+        var ordinary = new CounterpartiesClient(true, request -> {
             assertThat(request.getDescriptors(0).getText()).isEmpty();
             return CategorizeMerchantsResponse.newBuilder().addResults(result(request.getDescriptors(0))).setIncomplete(false).build();
         });
@@ -54,13 +54,13 @@ class MerchantCategorizerTest {
     }
 
     @Test void invalidResponsesAndTransportFailureBecomeUnknownWithoutLosingOriginalMcc() {
-        var invalid = new MerchantCategorizer(false, request -> CategorizeMerchantsResponse.newBuilder()
+        var invalid = new CounterpartiesClient(false, request -> CategorizeMerchantsResponse.newBuilder()
                 .addResults(result(request.getDescriptors(0))).addResults(result(request.getDescriptors(0))).setIncomplete(false).build());
         var batch = invalid.categorize(List.of(tx("a", "7995"), tx("b", null)), false);
         assertThat(batch.status()).isEqualTo(CategorizationStatus.CATEGORIZATION_STATUS_UNSPECIFIED);
         assertThat(batch.categories().get("a").getMerchantCategoryCode()).isEqualTo("7995");
         assertThat(batch.categories().get("a").getSource()).isEqualTo(CategorySource.CATEGORY_SOURCE_UNKNOWN);
-        var failed = new MerchantCategorizer(false, request -> { throw Status.UNAVAILABLE.asRuntimeException(); });
+        var failed = new CounterpartiesClient(false, request -> { throw Status.UNAVAILABLE.asRuntimeException(); });
         assertThat(failed.categorize(List.of(tx("a", null)), false).status()).isEqualTo(CategorizationStatus.CATEGORIZATION_STATUS_UNSPECIFIED);
         assertThatThrownBy(() -> failed.categorize(List.of(tx("a", null), tx("a", null)), false)).isInstanceOf(IllegalArgumentException.class);
     }

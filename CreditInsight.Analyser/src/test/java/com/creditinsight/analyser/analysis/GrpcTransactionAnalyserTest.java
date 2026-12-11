@@ -8,10 +8,10 @@ import com.creditinsight.analyser.analysis.model.Category;
 import com.creditinsight.analyser.analysis.rules.DebtCollectionRule;
 import com.creditinsight.analyser.analysis.rules.GamblingRule;
 import com.creditinsight.analyser.analysis.rules.GamblingThresholds;
-import com.creditinsight.categorization.v1.CategorizeMerchantsResponse;
-import com.creditinsight.categorization.v1.CategorySource;
-import com.creditinsight.categorization.v1.MerchantCategory;
-import com.creditinsight.categorization.v1.MerchantLabel;
+import com.creditinsight.counterparties.v1.CategorizeMerchantsResponse;
+import com.creditinsight.counterparties.v1.CategorySource;
+import com.creditinsight.counterparties.v1.MerchantCategory;
+import com.creditinsight.counterparties.v1.MerchantLabel;
 import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.FlagSeverity;
 import com.creditinsight.analysis.v1.Transaction;
@@ -20,9 +20,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class GrpcTransactionAnalyserTest {
-    // A Categorizer that answers nothing, so every merchant label is unknown.
-    private static final MerchantCategorizer NO_LABELS =
-            new MerchantCategorizer(false, request -> CategorizeMerchantsResponse.getDefaultInstance());
+    // A Counterparties service that answers nothing, so every merchant label is unknown.
+    private static final CounterpartiesClient NO_LABELS =
+            new CounterpartiesClient(false, request -> CategorizeMerchantsResponse.getDefaultInstance());
 
     @Test
     void mapsSeverityAndEveryTransactionIdOfAFlagToTheContract() {
@@ -70,8 +70,8 @@ class GrpcTransactionAnalyserTest {
     }
 
     @Test
-    void categorizesFromTheCategorizersMerchantLabelBeforeRunningRules() {
-        var categorizer = new MerchantCategorizer(false, request -> {
+    void categorizesFromTheCounterpartiesMerchantLabelBeforeRunningRules() {
+        var counterparties = new CounterpartiesClient(false, request -> {
             var response = CategorizeMerchantsResponse.newBuilder().setIncomplete(false);
             for (var descriptor : request.getDescriptorsList()) {
                 response.addResults(MerchantCategory.newBuilder().setDescriptorId(descriptor.getDescriptorId())
@@ -83,7 +83,7 @@ class GrpcTransactionAnalyserTest {
             return response.build();
         });
         var analyser = new GrpcTransactionAnalyser(new AnalysisCoordinator(new KeywordCategorizer(),
-                List.of(new GamblingRule(GamblingThresholds.PROVISIONAL))), categorizer);
+                List.of(new GamblingRule(GamblingThresholds.PROVISIONAL))), counterparties);
 
         // The text names no operator: only the MCC makes this gambling.
         var result = analyser.analyse(AnalysisRequest.newBuilder().setAnalysisId("analysis-1")

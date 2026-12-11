@@ -1,13 +1,13 @@
 syntax = "proto3";
 
-package creditinsight.categorization.v1;
+package creditinsight.counterparties.v1;
 
-option java_package = "com.creditinsight.categorization.v1";
+option java_package = "com.creditinsight.counterparties.v1";
 option java_multiple_files = true;
-option csharp_namespace = "CreditInsight.Categorization.V1";
+option csharp_namespace = "CreditInsight.Counterparties.V1";
 
 // Field numbers and types are stable within v1. Reserve removed names and numbers.
-service MerchantCategorizationService {
+service CounterpartyService {
   rpc CategorizeMerchants (CategorizeMerchantsRequest) returns (CategorizeMerchantsResponse);
 }
 

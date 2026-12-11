@@ -1,6 +1,6 @@
-# CreditInsight Categorizer
+# CreditInsight Counterparties
 
-Java 25 Spring Boot gRPC service. The shared contract is in `../proto/creditinsight/categorization/v1/categorization.proto`. The service assigns CreditInsight merchant labels and returns the original MCC and matching Visa entry. The Analyser owns transaction categories, budget roles, rules and flags.
+Java 25 Spring Boot gRPC service. The shared contract is in `../proto/creditinsight/counterparties/v1/counterparties.proto`. The service assigns CreditInsight merchant labels and returns the original MCC and matching Visa entry. The Analyser owns transaction categories, budget roles, rules and flags.
 
 Run `./mvnw clean verify` with JDK 25 to generate the contract and run the lookup and gRPC tests. Run `./mvnw spring-boot:run` to start the service on port 9091. On Windows use `mvnw.cmd`.
 
@@ -32,6 +32,6 @@ diff -u src/main/resources/visa-mcc-catalog.json /tmp/visa-mcc-catalog.json
 
 ## AI fallback (synthetic data only)
 
-For descriptors with an omitted MCC, the service can send sanitized merchant text to Claude. Set `ANTHROPIC_API_KEY`, `CATEGORIZER_AI_MODEL` (a model supporting structured outputs), and optionally `CATEGORIZER_AI_TIMEOUT` (ISO-8601 duration, default `PT3S`) externally. With no credentials or model, eligible items remain unknown and the batch is incomplete. No SDK or application retry is used. The call budget is capped by the gRPC deadline with 200 ms reserved for the response.
+For descriptors with an omitted MCC, the service can send sanitized merchant text to Claude. Set `ANTHROPIC_API_KEY`, `COUNTERPARTIES_AI_MODEL` (a model supporting structured outputs), and optionally `COUNTERPARTIES_AI_TIMEOUT` (ISO-8601 duration, default `PT3S`) externally. With no credentials or model, eligible items remain unknown and the batch is incomplete. No SDK or application retry is used. The call budget is capped by the gRPC deadline with 200 ms reserved for the response.
 
 The filter rejects URLs, email addresses and inputs longer than 256 characters, removes tokens containing digits and punctuation, and normalizes case and whitespace. It is not a personal-data detector: callers must supply synthetic data only. Sanitization can remove meaningful merchant information and merge distinct names. Duplicate sanitized names are sent once, with descriptor associations retained locally. Claude echoes each sanitized name; duplicate, missing, or unexpected names invalidate the response, and reordered results are matched by name. Claude receives only those names and the closed label vocabulary, never IDs or transaction fields. Only a valid known label with a nonempty explanation and self-reported `high` confidence is accepted. This confidence is not calibrated; it is a prototype gate, not evidence of accuracy. Invalid, missing, refused or low-confidence results remain unknown and mark the batch incomplete; MCC results survive provider failures. `incomplete` describes unresolved eligible fallback items, not unknown labels caused by supplied MCCs. Its presence is explicit, so clients can distinguish an older server that does not report status from a complete batch. No real-customer data, automated credit decisions, or production readiness is implied.

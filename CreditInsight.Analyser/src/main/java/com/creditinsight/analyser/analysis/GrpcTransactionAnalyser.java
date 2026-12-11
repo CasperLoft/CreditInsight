@@ -21,14 +21,14 @@ import org.springframework.stereotype.Component;
 @Component
 class GrpcTransactionAnalyser implements TransactionAnalyser {
     private final AnalysisCoordinator coordinator;
-    private final MerchantCategorizer categorizer;
+    private final CounterpartiesClient counterparties;
 
-    GrpcTransactionAnalyser(AnalysisCoordinator coordinator, MerchantCategorizer categorizer) { this.coordinator = coordinator; this.categorizer = categorizer; }
+    GrpcTransactionAnalyser(AnalysisCoordinator coordinator, CounterpartiesClient counterparties) { this.coordinator = coordinator; this.counterparties = counterparties; }
 
     @Override
     public AnalysisResult analyse(AnalysisRequest request) {
         List<Transaction> transactions = request.getTransactionsList().stream().map(GrpcTransactionAnalyser::toModel).toList();
-        var categorization = categorizer.categorize(transactions, request.getSyntheticMerchantData());
+        var categorization = counterparties.categorize(transactions, request.getSyntheticMerchantData());
         transactions = transactions.stream().map(t -> t.withMerchantCategory(categorization.categories().get(t.transactionId()))).toList();
         var result = coordinator.analyse(request.getAnalysisId(), transactions);
         var summary = AnalysisSummary.newBuilder().setTransactionCount(result.transactionCount());

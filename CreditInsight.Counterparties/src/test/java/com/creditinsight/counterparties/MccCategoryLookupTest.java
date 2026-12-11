@@ -1,9 +1,9 @@
-package com.creditinsight.categorizer;
+package com.creditinsight.counterparties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.creditinsight.categorization.v1.MerchantLabel;
-import com.creditinsight.categorization.v1.VisaMccMatch;
+import com.creditinsight.counterparties.v1.MerchantLabel;
+import com.creditinsight.counterparties.v1.VisaMccMatch;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import org.junit.jupiter.api.Test;

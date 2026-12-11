@@ -39,19 +39,19 @@ var analyser = builder.AddExecutable(
     .WithHttpEndpoint(port: analyserPort, targetPort: analyserPort, name: "grpc", isProxied: false)
     .WithEnvironment("SPRING_GRPC_SERVER_PORT", analyserPort.ToString());
 
-const int categorizerPort = 9091;
-var categorizerDirectory = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "CreditInsight.Categorizer"));
-var categorizer = builder.AddExecutable(
-        "categorizer",
-        Path.Combine(categorizerDirectory, OperatingSystem.IsWindows() ? "mvnw.cmd" : "mvnw"),
-        categorizerDirectory,
+const int counterpartiesPort = 9091;
+var counterpartiesDirectory = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "CreditInsight.Counterparties"));
+var counterparties = builder.AddExecutable(
+        "counterparties",
+        Path.Combine(counterpartiesDirectory, OperatingSystem.IsWindows() ? "mvnw.cmd" : "mvnw"),
+        counterpartiesDirectory,
         "-q",
         "spring-boot:run")
-    .WithHttpEndpoint(port: categorizerPort, targetPort: categorizerPort, name: "grpc", isProxied: false)
-    .WithEnvironment("SPRING_GRPC_SERVER_PORT", categorizerPort.ToString());
+    .WithHttpEndpoint(port: counterpartiesPort, targetPort: counterpartiesPort, name: "grpc", isProxied: false)
+    .WithEnvironment("SPRING_GRPC_SERVER_PORT", counterpartiesPort.ToString());
 
-// The Analyser can still return totals and flags while the Categorizer is starting or unavailable.
-analyser.WithEnvironment("CATEGORIZER_ADDRESS", categorizer.GetEndpoint("grpc"));
+// The Analyser can still return totals and flags while the Counterparties service is starting or unavailable.
+analyser.WithEnvironment("COUNTERPARTIES_ADDRESS", counterparties.GetEndpoint("grpc"));
 
 var api = builder.AddProject<Projects.CreditInsight_Api>("api")
     // Enable Banking redirects to this registered, local HTTPS callback URL.

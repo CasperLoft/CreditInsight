@@ -247,13 +247,13 @@ From the repository root, run these in separate terminals. The test only require
 without Claude credentials.
 
 ```
-cd CreditInsight.Categorizer && ./mvnw spring-boot:run  # terminal 1
+cd CreditInsight.Counterparties && ./mvnw spring-boot:run  # terminal 1
 cd CreditInsight.Analyser && ./mvnw spring-boot:run     # terminal 2
 CREDITINSIGHT_ANALYSER_ADDRESS=http://localhost:9090 dotnet test --filter AnalyserSmokeTests   # terminal 3
 ```
 
-To verify that totals and flags still work with the Categorizer stopped, rerun with
-`CREDITINSIGHT_EXPECT_CATEGORIZER_UNAVAILABLE=1`. In PowerShell, set the variables with `$env:NAME = "value"` before running the test.
+To verify that totals and flags still work with the Counterparties service stopped, rerun with
+`CREDITINSIGHT_EXPECT_COUNTERPARTIES_UNAVAILABLE=1`. In PowerShell, set the variables with `$env:NAME = "value"` before running the test.
 
 ## Working together
 - Branch from `main`, open a PR, the other developer reviews. Don't push to `main` directly.

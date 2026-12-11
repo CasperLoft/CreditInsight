@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * Assigns each transaction exactly one category. The boundary between the rules and wherever categories come from
- * (an MCC lookup, a Categorizer service, categories sent by the API): the rules depend only on this interface.
+ * (an MCC lookup, the Counterparties service, categories sent by the API): the rules depend only on this interface.
  *
  * <p>Returns one result per input transaction, in the same order. A transaction that cannot be categorized with
  * confidence gets {@code UNKNOWN}; an implementation never guesses.

@@ -1,14 +1,14 @@
-package com.creditinsight.categorizer;
+package com.creditinsight.counterparties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.creditinsight.categorization.v1.CategorizeMerchantsRequest;
-import com.creditinsight.categorization.v1.CategorySource;
-import com.creditinsight.categorization.v1.MerchantCategorizationServiceGrpc;
-import com.creditinsight.categorization.v1.MerchantCategory;
-import com.creditinsight.categorization.v1.MerchantDescriptor;
-import com.creditinsight.categorization.v1.MerchantLabel;
-import com.creditinsight.categorization.v1.VisaMccMatch;
+import com.creditinsight.counterparties.v1.CategorizeMerchantsRequest;
+import com.creditinsight.counterparties.v1.CategorySource;
+import com.creditinsight.counterparties.v1.CounterpartyServiceGrpc;
+import com.creditinsight.counterparties.v1.MerchantCategory;
+import com.creditinsight.counterparties.v1.MerchantDescriptor;
+import com.creditinsight.counterparties.v1.MerchantLabel;
+import com.creditinsight.counterparties.v1.VisaMccMatch;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.health.v1.HealthCheckRequest;
 import io.grpc.health.v1.HealthCheckResponse.ServingStatus;
@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.grpc.test.autoconfigure.LocalGrpcServerPort;
 import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest(properties = {"spring.grpc.server.port=0", "categorizer.ai.api-key=", "categorizer.ai.model="})
-class CategorizerSmokeTest {
+@SpringBootTest(properties = {"spring.grpc.server.port=0", "counterparties.ai.api-key=", "counterparties.ai.model="})
+class CounterpartiesSmokeTest {
     @LocalGrpcServerPort
     private int port;
 
@@ -45,7 +45,7 @@ class CategorizerSmokeTest {
                     .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("unlisted")
                             .setMerchantCategoryCode("0000"))
                     .build();
-            var response = MerchantCategorizationServiceGrpc.newBlockingStub(channel)
+            var response = CounterpartyServiceGrpc.newBlockingStub(channel)
                     .withDeadlineAfter(5, TimeUnit.SECONDS).categorizeMerchants(request);
             assertThat(response.hasIncomplete()).isTrue();
             assertThat(response.getIncomplete()).isTrue();

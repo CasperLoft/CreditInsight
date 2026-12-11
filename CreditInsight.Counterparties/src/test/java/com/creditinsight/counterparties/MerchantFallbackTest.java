@@ -1,7 +1,7 @@
-package com.creditinsight.categorizer;
+package com.creditinsight.counterparties;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import com.creditinsight.categorization.v1.*;
+import com.creditinsight.counterparties.v1.*;
 import io.grpc.Context;
 import io.grpc.Deadline;
 import io.grpc.stub.StreamObserver;
@@ -16,7 +16,7 @@ class MerchantFallbackTest {
     private static MerchantLabelProvider.Suggestion good() { return new MerchantLabelProvider.Suggestion("MERCHANT_LABEL_GROCERY_RETAILER", "high", "A grocery store"); }
     private CategorizeMerchantsResponse run(MerchantLabelProvider provider, Duration timeout, MerchantDescriptor... items) {
         var result = new AtomicReference<CategorizeMerchantsResponse>();
-        new MerchantCategorizationGrpcService(new MccCategoryLookup(), provider, timeout).categorizeMerchants(
+        new CounterpartyGrpcService(new MccCategoryLookup(), provider, timeout).categorizeMerchants(
                 CategorizeMerchantsRequest.newBuilder().addAllDescriptors(List.of(items)).build(), new StreamObserver<>() {
                     public void onNext(CategorizeMerchantsResponse value) { result.set(value); }
                     public void onError(Throwable error) { throw new AssertionError(error); }

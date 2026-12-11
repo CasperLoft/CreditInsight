@@ -1,6 +1,6 @@
-package com.creditinsight.categorizer;
+package com.creditinsight.counterparties;
 
-import com.creditinsight.categorization.v1.MerchantLabel;
+import com.creditinsight.counterparties.v1.MerchantLabel;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -24,8 +24,8 @@ final class ClaudeMerchantLabelProvider implements MerchantLabelProvider {
     private final String key;
     private final String model;
 
-    ClaudeMerchantLabelProvider(@Value("${categorizer.ai.api-key:}") String key,
-                                @Value("${categorizer.ai.model:}") String model) {
+    ClaudeMerchantLabelProvider(@Value("${counterparties.ai.api-key:}") String key,
+                                @Value("${counterparties.ai.model:}") String model) {
         this.key = key;
         this.model = model;
     }

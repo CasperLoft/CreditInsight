@@ -1,7 +1,7 @@
-package com.creditinsight.categorizer;
+package com.creditinsight.counterparties;
 
-import com.creditinsight.categorization.v1.MerchantLabel;
-import com.creditinsight.categorization.v1.VisaMccMatch;
+import com.creditinsight.counterparties.v1.MerchantLabel;
+import com.creditinsight.counterparties.v1.VisaMccMatch;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;

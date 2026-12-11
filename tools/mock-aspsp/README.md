@@ -4,7 +4,7 @@ Synthetic bank data for Enable Banking's sandbox bank **Mock ASPSP**. With Mock 
 transactions that come back through the real flow, so the Analyser can be tested against known patterns.
 
 All persons, employers and landlords here are fictional. Merchants and gambling operators use real names as card
-descriptors, because the categorizer has to recognize real merchants.
+descriptors, because the Counterparties service has to recognize real merchants.
 
 ## Personas
 
@@ -171,7 +171,7 @@ For the other personas, use the ref code in place of the single letter; for exam
 ## Format
 
 Card payments and cash withdrawals carry a `merchant_category_code`, as a bank gives it for a card transaction.
-Transfers, Betalingsservice debits, payouts and interest carry none, as at a real bank: the Categorizer can only label
+Transfers, Betalingsservice debits, payouts and interest carry none, as at a real bank: the Counterparties service can only label
 those once it recognizes merchants by name.
 
 There is no published schema for the upload file. The format follows Enable Banking's own Danish sample

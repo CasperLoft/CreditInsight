@@ -5,7 +5,7 @@ using CreditInsight.Infrastructure.Analysis;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
 using Proto = CreditInsight.Analysis.V1;
-using CategoryProto = CreditInsight.Categorization.V1;
+using CounterpartiesProto = CreditInsight.Counterparties.V1;
 
 namespace CreditInsight.Tests;
 
@@ -146,14 +146,14 @@ public sealed class GrpcTransactionAnalysisClientTests
             CategorizationStatus = Proto.CategorizationStatus.Incomplete,
             MerchantCategories =
             {
-                new CategoryProto.MerchantCategory
+                new CounterpartiesProto.MerchantCategory
                 {
                     DescriptorId = FlaggedTransactionId.ToString(), MerchantCategoryCode = "7995",
-                    Source = CategoryProto.CategorySource.Mcc,
-                    MerchantLabel = CategoryProto.MerchantLabel.GamblingOperator,
-                    MerchantLabelSource = CategoryProto.CategorySource.Mcc,
+                    Source = CounterpartiesProto.CategorySource.Mcc,
+                    MerchantLabel = CounterpartiesProto.MerchantLabel.GamblingOperator,
+                    MerchantLabelSource = CounterpartiesProto.CategorySource.Mcc,
                     Explanation = "evidence",
-                    VisaMccMatch = new CategoryProto.VisaMccMatch { Code = "7995", Title = "Gambling", PdfPage = 10, CatalogueEdition = "2026" }
+                    VisaMccMatch = new CounterpartiesProto.VisaMccMatch { Code = "7995", Title = "Gambling", PdfPage = 10, CatalogueEdition = "2026" }
                 }
             }
         }));

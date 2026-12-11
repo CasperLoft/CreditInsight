@@ -1,4 +1,4 @@
-package com.creditinsight.categorizer;
+package com.creditinsight.counterparties;
 
 import static org.assertj.core.api.Assertions.*;
 

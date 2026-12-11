@@ -11,9 +11,9 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Deterministic categorizer. A transaction with a known merchant label from the Categorizer gets the label's category
+ * Deterministic categorizer. A transaction with a known merchant label from the Counterparties service gets the label's category
  * ({@link MerchantLabelCategories}); the rest are matched against a few patterns in the description. Recognizing
- * merchants by name belongs to the Categorizer, so no pattern here names a merchant. Everything it does not recognize
+ * merchants by name belongs to the Counterparties service, so no pattern here names a merchant. Everything it does not recognize
  * is {@code UNKNOWN}; it never guesses.
  *
  * <ul>

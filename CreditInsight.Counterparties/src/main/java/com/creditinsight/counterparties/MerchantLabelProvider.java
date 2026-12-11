@@ -1,4 +1,4 @@
-package com.creditinsight.categorizer;
+package com.creditinsight.counterparties;
 
 import java.time.Duration;
 import java.util.List;

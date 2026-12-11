@@ -40,7 +40,7 @@ class AnalysisConfiguration {
     @Bean
     AnalysisRule highCashWithdrawalRule() { return new HighCashWithdrawalRule(CashWithdrawalThresholds.PROVISIONAL); }
 
-    /** Merchant labels from the Categorizer first, then keyword patterns. */
+    /** Merchant labels from the Counterparties service first, then keyword patterns. */
     @Bean
     TransactionCategorizer transactionCategorizer() { return new KeywordCategorizer(); }
 

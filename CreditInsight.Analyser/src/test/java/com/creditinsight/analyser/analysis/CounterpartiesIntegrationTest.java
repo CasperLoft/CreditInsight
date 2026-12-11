@@ -2,17 +2,17 @@ package com.creditinsight.analyser.analysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import com.creditinsight.analysis.v1.*;
-import com.creditinsight.categorization.v1.*;
+import com.creditinsight.counterparties.v1.*;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
-/** Run against a local Categorizer started without provider credentials. All data is synthetic. */
-@EnabledIfEnvironmentVariable(named = "CATEGORIZER_INTEGRATION_ADDRESS", matches = ".+")
-class CategorizerIntegrationTest {
+/** Run against a local Counterparties service started without provider credentials. All data is synthetic. */
+@EnabledIfEnvironmentVariable(named = "COUNTERPARTIES_INTEGRATION_ADDRESS", matches = ".+")
+class CounterpartiesIntegrationTest {
     @Test void preservesMccMatchesAndUnknownsWhenAiIsUnavailable() {
-        var client = new MerchantCategorizer(System.getenv("CATEGORIZER_INTEGRATION_ADDRESS"), Duration.ofSeconds(5), true);
+        var client = new CounterpartiesClient(System.getenv("COUNTERPARTIES_INTEGRATION_ADDRESS"), Duration.ofSeconds(5), true);
         try {
             var analyser = new GrpcTransactionAnalyser(new AnalysisCoordinator(new com.creditinsight.analyser.analysis.categorization.KeywordCategorizer(), List.of()), client);
             var response = analyser.analyse(AnalysisRequest.newBuilder().setAnalysisId("analysis")

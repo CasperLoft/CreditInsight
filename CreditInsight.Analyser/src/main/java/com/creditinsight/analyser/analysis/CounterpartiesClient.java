@@ -2,7 +2,7 @@ package com.creditinsight.analyser.analysis;
 
 import com.creditinsight.analyser.analysis.model.Transaction;
 import com.creditinsight.analysis.v1.CategorizationStatus;
-import com.creditinsight.categorization.v1.*;
+import com.creditinsight.counterparties.v1.*;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.StatusRuntimeException;
@@ -15,29 +15,29 @@ import org.springframework.stereotype.Component;
 
 /** Synchronous categorization boundary. Bank transaction text is never sent unless explicitly enabled for synthetic data. */
 @Component
-final class MerchantCategorizer implements DisposableBean {
+final class CounterpartiesClient implements DisposableBean {
     private final ManagedChannel channel;
-    private final MerchantCategorizationServiceGrpc.MerchantCategorizationServiceBlockingStub stub;
+    private final CounterpartyServiceGrpc.CounterpartyServiceBlockingStub stub;
     private final boolean syntheticAiEnabled;
     private final Duration timeout;
     private final java.util.function.Function<CategorizeMerchantsRequest, CategorizeMerchantsResponse> call;
 
     @org.springframework.beans.factory.annotation.Autowired
-    MerchantCategorizer(@Value("${categorizer.address:localhost:9091}") String address,
-            @Value("${categorizer.timeout:PT5S}") Duration timeout,
-            @Value("${categorizer.synthetic-ai-enabled:false}") boolean syntheticAiEnabled) {
-        if (timeout.isZero() || timeout.isNegative()) throw new IllegalArgumentException("categorizer.timeout must be positive");
+    CounterpartiesClient(@Value("${counterparties.address:localhost:9091}") String address,
+            @Value("${counterparties.timeout:PT5S}") Duration timeout,
+            @Value("${counterparties.synthetic-ai-enabled:false}") boolean syntheticAiEnabled) {
+        if (timeout.isZero() || timeout.isNegative()) throw new IllegalArgumentException("counterparties.timeout must be positive");
         // Aspire supplies an http:// endpoint; standalone configuration may use host:port.
         String target = address.startsWith("http://") ? address.substring("http://".length()) : address;
-        if (target.contains("://")) throw new IllegalArgumentException("categorizer.address must use plaintext HTTP");
+        if (target.contains("://")) throw new IllegalArgumentException("counterparties.address must use plaintext HTTP");
         this.channel = ManagedChannelBuilder.forTarget(target).usePlaintext().build();
-        this.stub = MerchantCategorizationServiceGrpc.newBlockingStub(channel);
+        this.stub = CounterpartyServiceGrpc.newBlockingStub(channel);
         this.timeout = timeout;
         this.syntheticAiEnabled = syntheticAiEnabled;
         this.call = request -> stub.withDeadlineAfter(timeout.toMillis(), TimeUnit.MILLISECONDS).categorizeMerchants(request);
     }
 
-    MerchantCategorizer(boolean syntheticAiEnabled,
+    CounterpartiesClient(boolean syntheticAiEnabled,
             java.util.function.Function<CategorizeMerchantsRequest, CategorizeMerchantsResponse> call) {
         this.channel = null;
         this.stub = null;

@@ -10,7 +10,7 @@ syntax = "proto3";
 
 package creditinsight.analysis.v1;
 
-import "creditinsight/categorization/v1/categorization.proto";
+import "creditinsight/counterparties/v1/counterparties.proto";
 
 option csharp_namespace = "CreditInsight.Analysis.V1";
 option java_package = "com.creditinsight.analysis.v1";
@@ -72,7 +72,7 @@ message AnalysisResult {
   AnalysisSummary summary = 3;
   repeated AnalysisFlag flags = 4;
   // Results use transaction IDs as descriptor IDs. Missing/unknown status is never complete.
-  repeated creditinsight.categorization.v1.MerchantCategory merchant_categories = 5;
+  repeated creditinsight.counterparties.v1.MerchantCategory merchant_categories = 5;
   CategorizationStatus categorization_status = 6;
 }
 

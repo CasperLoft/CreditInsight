@@ -1,6 +1,6 @@
-package com.creditinsight.categorizer;
+package com.creditinsight.counterparties;
 
-import com.creditinsight.categorization.v1.*;
+import com.creditinsight.counterparties.v1.*;
 import io.grpc.Context;
 import io.grpc.Deadline;
 import io.grpc.stub.StreamObserver;
@@ -11,12 +11,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
-class MerchantCategorizationGrpcService extends MerchantCategorizationServiceGrpc.MerchantCategorizationServiceImplBase {
+class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServiceImplBase {
     private final MccCategoryLookup lookup;
     private final MerchantLabelProvider provider;
     private final Duration timeout;
-    MerchantCategorizationGrpcService(MccCategoryLookup lookup, MerchantLabelProvider provider,
-                                      @Value("${categorizer.ai.timeout:PT3S}") Duration timeout) {
+    CounterpartyGrpcService(MccCategoryLookup lookup, MerchantLabelProvider provider,
+                                      @Value("${counterparties.ai.timeout:PT3S}") Duration timeout) {
         this.lookup = lookup; this.provider = provider; this.timeout = timeout;
     }
     @Override public void categorizeMerchants(CategorizeMerchantsRequest request, StreamObserver<CategorizeMerchantsResponse> observer) {
