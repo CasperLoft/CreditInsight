@@ -11,7 +11,21 @@ public record Transaction(
         String transactionId, String accountId, String entryReference,
         long amountMinor, String currency, TransactionDirection direction,
         LocalDate bookingDate, LocalDate transactionDate, LocalDate valueDate,
-        String counterparty, List<String> remittanceInformation) {
+        String counterparty, List<String> remittanceInformation,
+        String merchantCategoryCode, com.creditinsight.categorization.v1.MerchantCategory merchantCategory) {
+
+    public Transaction(String transactionId, String accountId, String entryReference,
+            long amountMinor, String currency, TransactionDirection direction,
+            LocalDate bookingDate, LocalDate transactionDate, LocalDate valueDate,
+            String counterparty, List<String> remittanceInformation) {
+        this(transactionId, accountId, entryReference, amountMinor, currency, direction, bookingDate,
+                transactionDate, valueDate, counterparty, remittanceInformation, null, null);
+    }
+
+    public Transaction withMerchantCategory(com.creditinsight.categorization.v1.MerchantCategory category) {
+        return new Transaction(transactionId, accountId, entryReference, amountMinor, currency, direction,
+                bookingDate, transactionDate, valueDate, counterparty, remittanceInformation, merchantCategoryCode, category);
+    }
 
     public Transaction {
         remittanceInformation = List.copyOf(remittanceInformation);

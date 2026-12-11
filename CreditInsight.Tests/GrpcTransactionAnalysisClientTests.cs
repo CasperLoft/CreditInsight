@@ -5,6 +5,7 @@ using CreditInsight.Infrastructure.Analysis;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
 using Proto = CreditInsight.Analysis.V1;
+using CategoryProto = CreditInsight.Categorization.V1;
 
 namespace CreditInsight.Tests;
 
@@ -119,6 +120,38 @@ public sealed class GrpcTransactionAnalysisClientTests
         Assert.Equal("Matched the test indicator.", flag.Reason);
         Assert.Equal(FlagSeverity.High, flag.Severity);
         Assert.Equal([FlaggedTransactionId], flag.TransactionIds);
+    }
+
+    [Fact]
+    public async Task Analyse_PreservesCategorizationEvidenceAndIncompleteStatus()
+    {
+        var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult
+        {
+            AnalysisId = AnalysisId.ToString(),
+            CategorizationStatus = Proto.CategorizationStatus.Incomplete,
+            MerchantCategories =
+            {
+                new CategoryProto.MerchantCategory
+                {
+                    DescriptorId = FlaggedTransactionId.ToString(), MerchantCategoryCode = "7995",
+                    Source = CategoryProto.CategorySource.Mcc,
+                    MerchantLabel = CategoryProto.MerchantLabel.GamblingOperator,
+                    MerchantLabelSource = CategoryProto.CategorySource.Mcc,
+                    Explanation = "evidence",
+                    VisaMccMatch = new CategoryProto.VisaMccMatch { Code = "7995", Title = "Gambling", PdfPage = 10, CatalogueEdition = "2026" }
+                }
+            }
+        }));
+        var result = await CreateClient(invoker).AnalyseAsync(AnalysisId, []);
+        Assert.Equal(CategorizationStatus.Incomplete, result.CategorizationStatus);
+        var category = Assert.Single(result.MerchantCategories);
+        Assert.Equal(FlaggedTransactionId, category.TransactionId);
+        Assert.Equal("7995", category.MerchantCategoryCode);
+        Assert.Equal("Mcc", category.Source);
+        Assert.Equal("GamblingOperator", category.MerchantLabel);
+        Assert.Equal("Mcc", category.MerchantLabelSource);
+        Assert.Equal("evidence", category.Explanation);
+        Assert.Equal(new VisaMccMatch("7995", "Gambling", 10, "2026"), category.VisaMatch);
     }
 
     [Fact]
