@@ -217,6 +217,7 @@ public sealed class OpenBankingEndpointsTests
         public InMemoryTransactionRepository Transactions { get; }
         public FakeTransactionAnalysisClient Analyser { get; }
         public InMemoryAnalysisResultRepository AnalysisResults { get; }
+        public InMemoryAnalysisCatalog Catalog { get; } = new();
 
         public OpenBankingWebApplicationFactory()
         {
@@ -248,6 +249,8 @@ public sealed class OpenBankingEndpointsTests
                 services.AddSingleton<ITransactionAnalysisClient>(Analyser);
                 services.RemoveAll<IAnalysisResultRepository>();
                 services.AddSingleton<IAnalysisResultRepository>(AnalysisResults);
+                services.RemoveAll<IAnalysisCatalog>();
+                services.AddSingleton<IAnalysisCatalog>(Catalog);
             });
         }
     }
@@ -323,6 +326,28 @@ public sealed class OpenBankingEndpointsTests
             Stored.Add((analysisId, transactions));
             callOrder.Add("store-transactions");
             return Task.CompletedTask;
+        }
+
+        public Exception? ReadFailure { get; set; }
+
+        public Task<IReadOnlyList<Transaction>?> ListAsync(Guid analysisId, CancellationToken cancellationToken = default) =>
+            ReadFailure is not null
+                ? Task.FromException<IReadOnlyList<Transaction>?>(ReadFailure)
+                : Task.FromResult(Stored.Where(x => x.AnalysisId == analysisId).Select(x => x.Transactions).FirstOrDefault());
+    }
+
+    public sealed class InMemoryAnalysisCatalog : IAnalysisCatalog
+    {
+        public List<AnalysisOverview> Analyses { get; } = [];
+        public int? RequestedTake { get; private set; }
+        public Exception? ReadFailure { get; set; }
+
+        public Task<IReadOnlyList<AnalysisOverview>> ListRecentAsync(int take, CancellationToken cancellationToken = default)
+        {
+            RequestedTake = take;
+            return ReadFailure is not null
+                ? Task.FromException<IReadOnlyList<AnalysisOverview>>(ReadFailure)
+                : Task.FromResult<IReadOnlyList<AnalysisOverview>>(Analyses.Take(take).ToList());
         }
     }
 

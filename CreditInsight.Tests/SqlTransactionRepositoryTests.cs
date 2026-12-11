@@ -112,6 +112,51 @@ public sealed class SqlTransactionRepositoryTests : IAsyncLifetime
         Assert.Empty(await read.Transactions.ToListAsync());
     }
 
+    [Fact]
+    public async Task List_ReturnsStoredTransactionsInRawDataOrder()
+    {
+        var analysisId = await StoreInputAsync();
+        var otherAnalysisId = await StoreInputAsync();
+        var later = new Transaction(
+            Guid.NewGuid(), "account-1", "ref-2", 500, "DKK", TransactionDirection.Credit,
+            new DateOnly(2026, 2, 1), null, null, "Employer", ["Salary", "February"], "5411",
+            new TransactionProvenance("account-1", 1, 0));
+        var earlier = new Transaction(
+            Guid.NewGuid(), "account-1", null, 25, "DKK", TransactionDirection.Debit,
+            null, null, null, null, [], null, new TransactionProvenance("account-1", 0, 2));
+        var other = earlier with { TransactionId = Guid.NewGuid() };
+
+        await using (var context = new CreditInsightDbContext(_options))
+        {
+            var repository = new SqlTransactionRepository(context);
+            await repository.StoreAsync(analysisId, [later, earlier]);
+            await repository.StoreAsync(otherAnalysisId, [other]);
+        }
+
+        await using var read = new CreditInsightDbContext(_options);
+        var listed = await new SqlTransactionRepository(read).ListAsync(analysisId);
+
+        Assert.NotNull(listed);
+        Assert.Equal([earlier.TransactionId, later.TransactionId], listed.Select(x => x.TransactionId));
+        var salary = listed[1];
+        Assert.Equal(("ref-2", 500L, TransactionDirection.Credit, "Employer", "5411"),
+            (salary.EntryReference, salary.AmountMinor, salary.Direction, salary.Counterparty, salary.MerchantCategoryCode));
+        Assert.Equal(["Salary", "February"], salary.RemittanceInformation);
+        Assert.Equal(later.Provenance, salary.Provenance);
+        Assert.Empty(listed[0].RemittanceInformation);
+    }
+
+    [Fact]
+    public async Task List_DistinguishesUnknownAnalysisFromOneWithoutTransactions()
+    {
+        var analysisId = await StoreInputAsync();
+        await using var context = new CreditInsightDbContext(_options);
+        var repository = new SqlTransactionRepository(context);
+
+        Assert.Empty((await repository.ListAsync(analysisId))!);
+        Assert.Null(await repository.ListAsync(Guid.NewGuid()));
+    }
+
     private async Task<Guid> StoreInputAsync()
     {
         var analysisId = Guid.NewGuid();

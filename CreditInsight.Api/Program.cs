@@ -4,6 +4,7 @@ using CreditInsight.Api.RawData;
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
 using CreditInsight.Application.OpenBanking;
+using CreditInsight.Application.Transactions;
 using CreditInsight.Infrastructure;
 using CreditInsight.Infrastructure.EnableBanking;
 using Microsoft.Extensions.Options;
@@ -76,6 +77,61 @@ if (app.Environment.IsDevelopment())
         .WithSummary("Returns a stored analysis result.")
         .WithDescription("Returns 404 if no result has been stored, including when analysis is not finished. Local development only.")
         .Produces<TransactionAnalysisResult>()
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status500InternalServerError);
+
+    app.MapGet("/api/analyses", async (
+        int? take, IAnalysisCatalog catalog, ILogger<Program> logger, CancellationToken cancellationToken) =>
+    {
+        if (take is < 1 or > 200)
+        {
+            return Results.Problem("take must be between 1 and 200.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        try
+        {
+            return Results.Ok(await catalog.ListRecentAsync(take ?? 50, cancellationToken));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Could not list analyses.");
+            return Results.Problem("The analyses could not be listed.", statusCode: StatusCodes.Status500InternalServerError);
+        }
+    })
+        .WithName("ListAnalyses")
+        .WithSummary("Lists stored analyses, most recently retrieved first.")
+        .WithDescription("take defaults to 50 and allows 1 to 200. Analyses without a stored result have no status. Local development only.")
+        .Produces<IReadOnlyList<AnalysisOverview>>()
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status500InternalServerError);
+
+    app.MapGet("/api/analyses/{analysisId:guid}/transactions", async (
+        Guid analysisId, ITransactionRepository repository, ILogger<Program> logger,
+        CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            var transactions = await repository.ListAsync(analysisId, cancellationToken);
+            return transactions is null ? Results.NotFound() : Results.Ok(transactions);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Could not read transactions for analysis {AnalysisId}.", analysisId);
+            return Results.Problem("The transactions could not be read.", statusCode: StatusCodes.Status500InternalServerError);
+        }
+    })
+        .WithName("ListAnalysisTransactions")
+        .WithSummary("Returns the stored transactions of an analysis.")
+        .WithDescription("In raw-data order. Flags refer to these by transactionId. Returns 404 for an unknown analysis. Local development only.")
+        .Produces<IReadOnlyList<Transaction>>()
         .Produces(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status500InternalServerError);
 }

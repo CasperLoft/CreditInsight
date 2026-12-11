@@ -45,4 +45,35 @@ public sealed class SqlTransactionRepository(CreditInsightDbContext dbContext) :
             throw new TransactionPersistenceException("The transactions could not be stored.", exception);
         }
     }
+
+    public async Task<IReadOnlyList<Transaction>?> ListAsync(Guid analysisId, CancellationToken cancellationToken = default)
+    {
+        if (!await dbContext.AnalysisInputs.AnyAsync(x => x.AnalysisId == analysisId, cancellationToken))
+        {
+            return null;
+        }
+
+        var rows = await dbContext.Transactions
+            .AsNoTracking()
+            .Where(x => x.AnalysisId == analysisId)
+            .OrderBy(x => x.SourceAccountId)
+            .ThenBy(x => x.SourcePageOrder)
+            .ThenBy(x => x.SourceIndex)
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(row => new Transaction(
+            row.TransactionId,
+            row.AccountId,
+            row.EntryReference,
+            row.AmountMinor,
+            row.Currency,
+            row.Direction,
+            row.BookingDate,
+            row.TransactionDate,
+            row.ValueDate,
+            row.Counterparty,
+            row.Description is null ? [] : row.Description.Split('\n'),
+            row.MerchantCategoryCode,
+            new TransactionProvenance(row.SourceAccountId, row.SourcePageOrder, row.SourceIndex))).ToList();
+    }
 }
