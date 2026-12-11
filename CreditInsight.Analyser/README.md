@@ -202,8 +202,8 @@ addiction. Winnings never count as income: they only reduce the net loss. Amount
 |---|---|
 | Monthly spend | Sum of `GAMBLING` × 30.4375 ÷ days in the period |
 | Share of income | Sum of `GAMBLING` ÷ sum of credits in an `INCOME_*` category, same currency. Not available without income; `UNKNOWN` credits are never income. |
-| Net | `GAMBLING` − `GAMBLING_WINNINGS` over the period |
-| Gambling days per month | Distinct days with a `GAMBLING` transaction × 30.4375 ÷ days in the period |
+| Net | `GAMBLING` − `GAMBLING_WINNINGS` over the period. Payouts by transfer carry no MCC and are rarely identified, so without any `GAMBLING_WINNINGS` the explanation gives the amount staked and says no winnings were identified. |
+| Gambling days per month | Distinct days with a `GAMBLING` transaction × 30.4375 ÷ days in the period, counting a period shorter than a month as one month |
 | Trend | `GAMBLING` in the last third of the period ÷ the first third |
 | Repeat-deposit days | Days with `repeatDepositCount` or more `GAMBLING` transactions |
 
@@ -221,7 +221,7 @@ the generated data, ending 10 December 2026, or 8 December for Mette) and the Co
 (50.9% of income, 12 repeat-deposit days, trend 3.1×), Mette is Low (1.0%, 7 gambling days) and Sofie and Henrik raise
 nothing. Their gambling deposits carry MCC 7995; their payouts and Danske Spil subscriptions carry none, so they are
 not counted. The explanation reads, for Mikkel: *Gambling: 12327 DKK per month on average (50.9% of income) with 5
-counterparties on 37 days. Net over the period: loss of 36450 DKK. DKK spending changed 3.1× from the first to the last
+counterparties on 37 days. Net over the period: 36450 DKK staked, no winnings identified. DKK spending changed 3.1× from the first to the last
 third of the period. 12 days had 3 or more deposits.*
 
 Open on Confluence: whether gambling should be a flag of its own at all, which needs DPIA evidence that it predicts

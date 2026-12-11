@@ -137,8 +137,24 @@ class GamblingRuleTest {
 
         assertThat(flag.severity()).isEqualTo(FlagSeverity.HIGH);
         assertThat(flag.explanation()).contains("(0.1% of income); ").contains("(20.0% of income)")
-                .contains("loss of 100 DKK, loss of 2000 SEK");
+                .contains("Net over the period: 100 DKK staked, no winnings identified, "
+                        + "2000 SEK staked, no winnings identified.");
         assertThat(flag.reason()).contains("share of income 20.0% ≥ 15% (SEK)").doesNotContain("(DKK)");
+    }
+
+    @Test
+    void aPeriodShorterThanAMonthCountsAsAMonth() {
+        // One bet in a 3-day period would extrapolate to 10.1 days a month; counted as a month it is 1.
+        transactions.add(transaction("first", Category.UNKNOWN, TransactionDirection.DEBIT, 100, "DKK", 0));
+        add(Category.GAMBLING, TransactionDirection.DEBIT, 10_000, "DKK", 1);
+        transactions.add(transaction("last", Category.UNKNOWN, TransactionDirection.DEBIT, 100, "DKK", 2));
+
+        List<AnalysisFlag> flags = rule.evaluate(transactions);
+
+        assertThat(flags).singleElement().satisfies(flag -> {
+            assertThat(flag.severity()).isEqualTo(FlagSeverity.LOW);
+            assertThat(flag.reason()).doesNotContain("10.1 gambling days per month");
+        });
     }
 
     private AnalysisFlag single() {

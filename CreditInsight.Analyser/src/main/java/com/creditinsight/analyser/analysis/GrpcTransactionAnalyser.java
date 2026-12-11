@@ -12,6 +12,7 @@ import com.creditinsight.analysis.v1.CurrencyTotal;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -76,7 +77,9 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
         return new Transaction(
                 transaction.getTransactionId(), transaction.getAccountId(),
                 transaction.hasEntryReference() ? transaction.getEntryReference() : null,
-                transaction.getAmountMinor(), transaction.getCurrency(), toModel(transaction.getDirection()),
+                // One spelling per currency, as in CurrencyTotals, so budgets and rules group "dkk" with "DKK".
+                transaction.getAmountMinor(), transaction.getCurrency().toUpperCase(Locale.ROOT),
+                toModel(transaction.getDirection()),
                 transaction.hasBookingDate() ? parseDate(transaction.getBookingDate(), "booking_date") : null,
                 transaction.hasTransactionDate() ? parseDate(transaction.getTransactionDate(), "transaction_date") : null,
                 transaction.hasValueDate() ? parseDate(transaction.getValueDate(), "value_date") : null,

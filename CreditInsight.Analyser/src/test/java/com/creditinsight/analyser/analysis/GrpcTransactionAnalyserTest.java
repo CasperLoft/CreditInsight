@@ -70,6 +70,25 @@ class GrpcTransactionAnalyserTest {
     }
 
     @Test
+    void groupsACurrencyCodeRegardlessOfCase() {
+        var analyser = new GrpcTransactionAnalyser(new AnalysisCoordinator(
+                txs -> txs.stream().map(t -> new CategorizedTransaction(t,
+                        t.transactionId().equals("salary") ? Category.INCOME_SALARY : Category.HOUSING_RENT)).toList(),
+                List.of()), NO_LABELS);
+
+        var result = analyser.analyse(AnalysisRequest.newBuilder().setAnalysisId("analysis-1")
+                .addTransactions(transaction("salary").setCurrency("dkk")
+                        .setDirection(TransactionDirection.TRANSACTION_DIRECTION_CREDIT).setAmountMinor(3_000_000))
+                .addTransactions(transaction("rent").setAmountMinor(1_000_000)).build());
+
+        assertThat(result.getSummary().getCurrencyTotalsList()).singleElement().satisfies(total -> {
+            assertThat(total.getCurrency()).isEqualTo("DKK");
+            assertThat(total.getIncomeMinor()).isEqualTo(3_000_000);
+            assertThat(total.getFixedCostsMinor()).isEqualTo(1_000_000);
+        });
+    }
+
+    @Test
     void categorizesFromTheCounterpartiesMerchantLabelBeforeRunningRules() {
         var counterparties = new CounterpartiesClient(false, request -> {
             var response = CategorizeMerchantsResponse.newBuilder().setIncomplete(false);

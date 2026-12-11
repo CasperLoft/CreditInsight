@@ -56,12 +56,14 @@ public final class KeywordCategorizer implements TransactionCategorizer {
         return List.copyOf(result);
     }
 
-    // Pairs each UNKNOWN debit, earliest first, with the nearest-dated unpaired UNKNOWN credit that mirrors it.
+    // Pairs each UNKNOWN debit, earliest first, with the nearest-dated unpaired UNKNOWN credit that mirrors it. A
+    // transaction with an MCC is a card payment or refund, never a transfer between the applicant's accounts.
     private static void pairOwnAccountTransfers(List<Transaction> transactions, Category[] categories) {
         List<Integer> debits = new ArrayList<>();
         List<Integer> credits = new ArrayList<>();
         for (int i = 0; i < transactions.size(); i++) {
-            if (categories[i] == Category.UNKNOWN && transactions.get(i).date() != null) {
+            if (categories[i] == Category.UNKNOWN && transactions.get(i).date() != null
+                    && hasNoMcc(transactions.get(i))) {
                 (transactions.get(i).direction() == TransactionDirection.DEBIT ? debits : credits).add(i);
             }
         }

@@ -97,6 +97,17 @@ class KeywordCategorizerTest {
                 .containsExactly(Category.HOUSING_RENT, Category.UNKNOWN);
     }
 
+    @Test
+    void neverPairsACardPaymentAsATransfer() {
+        // An unlabelled MCC leaves the purchase UNKNOWN, but a card payment is never an own-account transfer.
+        var purchase = new Transaction("buy", "savings", null, 50_000, "DKK", TransactionDirection.DEBIT,
+                LocalDate.of(2026, 10, 1), null, null, "Elgiganten", List.of("ELGIGANTEN"), "5732", null);
+        var in = dated("in", "salary", TransactionDirection.CREDIT, 50_000, 2);
+
+        assertThat(categorizer.categorize(List.of(purchase, in))).extracting(r -> r.category())
+                .containsExactly(Category.UNKNOWN, Category.UNKNOWN);
+    }
+
     private static Transaction dated(String id, String account, TransactionDirection direction, long amountMinor,
                                      int day) {
         return new Transaction(id, account, null, amountMinor, "DKK", direction, LocalDate.of(2026, 10, 1).plusDays(day),

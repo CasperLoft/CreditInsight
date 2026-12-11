@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
  *   <li>High: share of income at or above {@code shareHighPct}, at least {@code repeatDaysHigh} days with
  *       {@code repeatDepositCount} or more deposits, or a trend of {@code trendHigh} or more once already medium.</li>
  *   <li>Medium: share of income at or above {@code shareMediumPct}, or {@code daysPerMonthMedium} gambling days per
- *       month or more.</li>
+ *       month or more (a period shorter than a month counts as one month).</li>
  *   <li>Low: any other gambling.</li>
  * </ul>
  * Income is the sum of credits in an income category. Without any, the share is not available and the other criteria
@@ -63,8 +63,10 @@ public final class GamblingRule implements AnalysisRule {
         Map<LocalDate, Long> depositsPerDay = stakes.stream().map(Transaction::date).filter(Objects::nonNull)
                 .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
         long repeatDays = depositsPerDay.values().stream().filter(n -> n >= thresholds.repeatDepositCount()).count();
+        // A period shorter than a month counts as a month, so one bet in a few days is not extrapolated upwards.
         Double daysPerMonth = periodDays == 0 ? null
-                : depositsPerDay.size() * DAYS_PER_MONTH.doubleValue() / periodDays;
+                : depositsPerDay.size() * DAYS_PER_MONTH.doubleValue()
+                        / Math.max(periodDays, DAYS_PER_MONTH.doubleValue());
         long counterparties = stakes.stream().map(Transaction::counterparty).filter(Objects::nonNull)
                 .map(c -> c.toLowerCase(Locale.ROOT)).distinct().count();
 
@@ -126,7 +128,13 @@ public final class GamblingRule implements AnalysisRule {
         if (days > 0) {
             text.append(" on %d day%s".formatted(days, days == 1 ? "" : "s"));
         }
+        // Payouts by bank transfer carry no MCC, so most winnings are not identified. Without any, the stakes are not
+        // reported as a net loss.
         text.append(". Net over the period: ").append(figures.stream().map(f -> {
+            if (f.wonMinor() == 0) {
+                return Amounts.formatWhole(BigDecimal.valueOf(f.stakedMinor()), f.currency())
+                        + " staked, no winnings identified";
+            }
             long net = f.stakedMinor() - f.wonMinor();
             return (net >= 0 ? "loss of " : "win of ") + Amounts.formatWhole(BigDecimal.valueOf(Math.abs(net)),
                     f.currency());
