@@ -134,25 +134,27 @@ uses the merchant label from the Categorizer (see *Merchant categorization* belo
 | `UTILITY_PROVIDER` | `UTILITIES` | — |
 
 A credit from any other merchant may be a refund, so it gets no category from the label. A transaction with no label,
-an `UNKNOWN` label or a credit marked — above falls back to deterministic patterns in the counterparty and description:
+an `UNKNOWN` label or a credit marked — above falls back to deterministic patterns in the description. No pattern
+names a merchant: recognizing gambling operators, inkasso agencies and utility providers by name belongs to the
+Categorizer, which does not do it yet.
 
 | Pattern | Category |
 |---|---|
-| A gambling operator licensed in Denmark, by brand or company name (LeoVegas, Bet365/Hillside, Unibet/Trannel, Danske Spil, Mr Green and others) | `GAMBLING` (debit), `GAMBLING_WINNINGS` (credit) |
-| An inkasso agency or Gældsstyrelsen (debits only) | `DEBT_COLLECTION` |
 | A credit whose description has the word `LØN` | `INCOME_SALARY` |
-| Børne- og ungeydelse | `INCOME_PUBLIC_BENEFIT` |
+| A credit described as børne- og ungeydelse | `INCOME_PUBLIC_BENEFIT` |
 | A Betalingsservice debit (`BS …`) for husleje | `HOUSING_RENT` |
 | A Betalingsservice debit for SFO, daginstitution, vuggestue, børnehave or dagpleje | `CHILDCARE` |
 | A Betalingsservice debit for a forsikring or an a-kasse | `INSURANCE` (an a-kasse never reveals union membership) |
-| A Betalingsservice debit for el, energi, varme, vand, internet, mobil or a known utility or telecom provider | `UTILITIES` |
+| A Betalingsservice debit for el, energi, varme, vand, internet, bredbånd or mobil | `UTILITIES` |
 | A debit for a pendlerkort or periodekort | `TRANSPORT_FIXED` |
 | An otherwise `UNKNOWN` debit and credit of equal amount and currency, on two different accounts, at most 3 days apart | `TRANSFER_OWN_ACCOUNT` (both) |
 | Anything else | `UNKNOWN` |
 
-A payment processor such as Trustly is gambling only when the text names an operator. Names match as whole words, so a
-short brand never matches inside another word. Bank MCCs come mostly on card payments, so transfers, Betalingsservice
-debits and income still get their category from the patterns.
+Words match as whole words, so a short word never matches inside another. Bank MCCs come mostly on card payments, so
+transfers, Betalingsservice debits and income get their category from the patterns, and gambling and debt collection
+are only recognized through an MCC (7800–7802 and 7995, 7322). Until the Categorizer recognizes merchants by name,
+gambling payouts, gambling paid through Betalingsservice and debt collection paid by transfer or Betalingsservice stay
+`UNKNOWN`.
 
 `UNKNOWN` means no category could be assigned with confidence. No rule treats it as any other category.
 
@@ -199,11 +201,13 @@ against the Mock ASPSP personas:
 | Medium | Share of income ≥ 5%, or ≥ 5 gambling days per month |
 | Low | Any other gambling (Confluence's *Info*; the contract has no info severity) |
 
-The trend only raises an already Medium flag, because small amounts make it noisy. With the personas (last 90 days to
-2026-12-03), Mikkel is High (59% of income, 15 repeat-deposit days, trend 2.2×), Mette is Low (1.4%, 3.4 days a
-month) and Sofie and Henrik raise nothing. The explanation reads, for Mikkel: *Gambling: 14875 DKK per month on
-average (59.4% of income) with 5 counterparties on 38 days. Net over the period: loss of 26518 DKK. DKK spending
-changed 2.2× from the first to the last third of the period. 15 days had 3 or more deposits.*
+The trend only raises an already Medium flag, because small amounts make it noisy. With the personas (last 90 days of
+the generated data, ending 10 December 2026, or 8 December for Mette) and the Categorizer running, Mikkel is High
+(50.9% of income, 12 repeat-deposit days, trend 3.1×), Mette is Low (1.0%, 7 gambling days) and Sofie and Henrik raise
+nothing. Their gambling deposits carry MCC 7995; their payouts and Danske Spil subscriptions carry none, so they are
+not counted. The explanation reads, for Mikkel: *Gambling: 12327 DKK per month on average (50.9% of income) with 5
+counterparties on 37 days. Net over the period: loss of 36450 DKK. DKK spending changed 3.1× from the first to the last
+third of the period. 12 days had 3 or more deposits.*
 
 Open on Confluence: whether gambling should be a flag of its own at all, which needs DPIA evidence that it predicts
 risk beyond the amount spent.
@@ -219,9 +223,9 @@ categorizer missed would otherwise make every budget look negative. The fixed-co
 Because the window is 90 days counted back from the fetch, it can hold one more rent payment than salary payments, or
 the other way round. Period totals then overstate or understate the budget by up to one month's amount.
 
-With the personas (last 90 days to 2026-12-03), Henrik raises `SPENDING_EXCEEDS_INCOME` (*Spending exceeds income by
-2202 DKK per month: income 30779 DKK, fixed costs 12488 DKK and other spending 20493 DKK.*), Mikkel raises it beside
-`GAMBLING`, and Sofie and Mette raise no budget flag. None reaches 50% fixed costs; Mette is closest at 49%.
+With the same personas, Henrik raises `SPENDING_EXCEEDS_INCOME` (*Spending exceeds income by 3047 DKK per month:
+income 30438 DKK, fixed costs 12350 DKK and other spending 21135 DKK.*), Mikkel raises it beside `GAMBLING`, and Sofie
+and Mette raise no budget flag. None reaches 50% fixed costs; Mette is closest at 48.6%.
 
 ## Possible account transfer rule
 

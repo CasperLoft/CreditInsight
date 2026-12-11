@@ -40,13 +40,14 @@ for i, (y, m) in enumerate(months):
         (18, "STORYTEL", 179.00, "5815"), (21, "APPLE.COM/BILL", 59.00, "5818"),
     ]:
         bank.add(date(y, m, day), "main", "DBIT", amount, text, mcc=mcc, order=2, essential=True)
-    # A phone bought on four Klarna instalments in the third month, a TV on four more two months later.
+    # A phone bought on four Klarna instalments in the third month, a TV on four more two months later. The card
+    # charge carries the retailer's code, 5732 electronics stores.
     if 2 <= i <= 5:
-        bank.add(date(y, m, 9), "main", "DBIT", 1249.00, "KLARNA*ELGIGANTEN", "Klarna Bank AB", order=2,
-                 essential=True)
+        bank.add(date(y, m, 9), "main", "DBIT", 1249.00, "KLARNA*ELGIGANTEN", "Klarna Bank AB", mcc="5732",
+                 order=2, essential=True)
     if i >= 4:
-        bank.add(date(y, m, 23), "main", "DBIT", 1124.75, "KLARNA*POWER", "Klarna Bank AB", order=2,
-                 essential=True)
+        bank.add(date(y, m, 23), "main", "DBIT", 1124.75, "KLARNA*POWER", "Klarna Bank AB", mcc="5732",
+                 order=2, essential=True)
     if m in (3, 6, 9, 12):
         bank.add(last_banking_day(y, m), "main", "DBIT", rng.choice([187.40, 241.15, 298.60]),
                  "RENTER OVERTRÆK", "Banken", code="fee", order=1, essential=True)

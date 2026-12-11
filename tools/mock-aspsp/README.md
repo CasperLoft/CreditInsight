@@ -170,6 +170,10 @@ For the other personas, use the ref code in place of the single letter; for exam
 
 ## Format
 
+Card payments and cash withdrawals carry a `merchant_category_code`, as a bank gives it for a card transaction.
+Transfers, Betalingsservice debits, payouts and interest carry none, as at a real bank: the Categorizer can only label
+those once it recognizes merchants by name.
+
 There is no published schema for the upload file. The format follows Enable Banking's own Danish sample
 (`https://enablebanking.com/sample-data/DK-Danske_Bank-synthetic-1.json`): a top-level `accounts` array where each
 account has `info`, `balances` and `transactions` in the shape of the Enable Banking API.

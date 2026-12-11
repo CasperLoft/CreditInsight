@@ -12,15 +12,13 @@ import java.util.regex.Pattern;
 
 /**
  * Deterministic categorizer. A transaction with a known merchant label from the Categorizer gets the label's category
- * ({@link MerchantLabelCategories}); the rest are matched against a few patterns in the counterparty and description.
- * Everything it does not recognize is {@code UNKNOWN}; it never guesses.
+ * ({@link MerchantLabelCategories}); the rest are matched against a few patterns in the description. Recognizing
+ * merchants by name belongs to the Categorizer, so no pattern here names a merchant. Everything it does not recognize
+ * is {@code UNKNOWN}; it never guesses.
  *
  * <ul>
- *   <li>Gambling operators licensed in Denmark, by brand or company name: debits are {@code GAMBLING}, credits
- *       {@code GAMBLING_WINNINGS}. A payment processor such as Trustly only matches when the text names an operator.</li>
- *   <li>Debits to inkasso agencies and Gældsstyrelsen are {@code DEBT_COLLECTION}.</li>
- *   <li>Credits whose description has the word {@code LØN} are {@code INCOME_SALARY}; Børne- og ungeydelse is
- *       {@code INCOME_PUBLIC_BENEFIT}.</li>
+ *   <li>Credits whose description has the word {@code LØN} are {@code INCOME_SALARY}; credits described as Børne- og
+ *       ungeydelse are {@code INCOME_PUBLIC_BENEFIT}. Both name the kind of payment, not who paid it.</li>
  *   <li>Betalingsservice debits (description starting {@code BS}) for rent, childcare, insurance and a-kasse, and
  *       utilities are {@code HOUSING_RENT}, {@code CHILDCARE}, {@code INSURANCE} and {@code UTILITIES}. A-kasse counts
  *       as insurance, so no category reveals union membership. Commuter passes are {@code TRANSPORT_FIXED}.</li>
@@ -29,20 +27,14 @@ import java.util.regex.Pattern;
  * </ul>
  */
 public final class KeywordCategorizer implements TransactionCategorizer {
-    // Word boundaries keep short brand names from matching inside other words.
-    private static final Pattern GAMBLING_OPERATOR = words(
-            "leovegas", "bet365", "hillside\\W+\\(?sports", "unibet", "trannel\\W+international", "danske\\W*spil",
-            "mr\\W*green", "nordicbet", "betsson", "betano", "comeon", "casumo", "pokerstars", "bwin",
-            "maria\\W*casino", "spilnu", "888\\W*(casino|sport|poker)", "expekt");
-    private static final Pattern DEBT_COLLECTOR = words("inkasso", "gældsstyrelsen", "lowell", "intrum");
+    // Word boundaries keep short words from matching inside other words.
     private static final Pattern SALARY = words("løn");
     private static final Pattern CHILD_BENEFIT = words("børne-?\\s*og\\s+ungeydelse");
     private static final Pattern BETALINGSSERVICE = Pattern.compile("^\\s*BS\\s", Pattern.CASE_INSENSITIVE);
     private static final Pattern RENT = words("husleje");
     private static final Pattern CHILDCARE = words("sfo", "daginstitution", "vuggestue", "børnehave", "dagpleje");
     private static final Pattern INSURANCE = words("\\p{L}*forsikring", "a-kasse");
-    private static final Pattern UTILITIES = words("el", "energi", "varme", "vand", "internet", "bredbånd", "mobil",
-            "telia", "telmore", "yousee", "call\\s+me", "norlys", "hiper", "fibia");
+    private static final Pattern UTILITIES = words("el", "energi", "varme", "vand", "internet", "bredbånd", "mobil");
     private static final Pattern COMMUTER_PASS = words("pendlerkort", "periodekort");
     static final int TRANSFER_WINDOW_DAYS = 3;
 
@@ -95,16 +87,8 @@ public final class KeywordCategorizer implements TransactionCategorizer {
     }
 
     private static Category keywordCategoryOf(Transaction transaction) {
-        String text = (transaction.counterparty() == null ? "" : transaction.counterparty()) + "\n"
-                + String.join("\n", transaction.remittanceInformation());
         String description = String.join("\n", transaction.remittanceInformation());
         boolean credit = transaction.direction() == TransactionDirection.CREDIT;
-        if (GAMBLING_OPERATOR.matcher(text).find()) {
-            return credit ? Category.GAMBLING_WINNINGS : Category.GAMBLING;
-        }
-        if (!credit && DEBT_COLLECTOR.matcher(text).find()) {
-            return Category.DEBT_COLLECTION;
-        }
         if (credit && SALARY.matcher(description).find()) {
             return Category.INCOME_SALARY;
         }

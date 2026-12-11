@@ -19,17 +19,6 @@ class KeywordCategorizerTest {
 
     @ParameterizedTest(name = "{0} {1} / {2} -> {3}")
     @CsvSource(delimiter = '|', textBlock = """
-            DEBIT  | LeoVegas Gaming plc        | LEOVEGAS.DK MALTA                       | GAMBLING
-            CREDIT | LeoVegas Gaming plc        | LEOVEGAS UDBETALING                     | GAMBLING_WINNINGS
-            DEBIT  | Hillside (Sports) GP Ltd   | BET365 GIBRALTAR                        | GAMBLING
-            DEBIT  | Trannel International Ltd  | UNIBET.DK                               | GAMBLING
-            DEBIT  | Danske Spil A/S            | BS DANSKE SPIL LOTTO ABONNEMENT         | GAMBLING
-            DEBIT  | Trustly Group AB           | TRUSTLY *MRGREEN.DK                     | GAMBLING
-            DEBIT  | Trustly Group AB           | TRUSTLY *ZALANDO.DK                     | UNKNOWN
-            DEBIT  | Welcomeon ApS              | WELCOMEON BOOKING                       | UNKNOWN
-            DEBIT  | Lowell Danmark A/S         | BS LOWELL AFDRAG                        | DEBT_COLLECTION
-            DEBIT  | Gældsstyrelsen             | INDBETALING GÆLDSSTYRELSEN              | DEBT_COLLECTION
-            CREDIT | Lowell Danmark A/S         | TILBAGEBETALING                         | UNKNOWN
             CREDIT | Nordlys Logistik ApS       | LØN NORDLYS LOGISTIK APS                | INCOME_SALARY
             CREDIT | Mikkel Sørensen            | Overført fra Lønkonto                   | UNKNOWN
             DEBIT  | Mikkel Sørensen            | LØN TIL FERIE                           | UNKNOWN
@@ -40,7 +29,6 @@ class KeywordCategorizerTest {
             DEBIT  | Topdanmark                 | BS TOPDANMARK BILFORSIKRING             | INSURANCE
             DEBIT  | 3F                         | BS 3F A-KASSE OG FAGFORENING            | INSURANCE
             DEBIT  | Norlys                     | BS NORLYS EL                            | UTILITIES
-            DEBIT  | Call me                    | BS CALL ME                              | UTILITIES
             DEBIT  | Andel Energi               | BS ANDEL ENERGI                         | UTILITIES
             DEBIT  | Ukendt                     | BS FORENINGSKONTINGENT                  | UNKNOWN
             DEBIT  | Elgiganten                 | ELGIGANTEN                              | UNKNOWN
@@ -90,12 +78,12 @@ class KeywordCategorizerTest {
 
     @Test
     void neverPairsTransactionsThatAlreadyHaveACategory() {
-        var stake = new Transaction("stake", "salary", null, 50_000, "DKK", TransactionDirection.DEBIT,
-                LocalDate.of(2026, 10, 1), null, null, "LeoVegas Gaming plc", List.of("LEOVEGAS.DK"));
+        var rent = new Transaction("rent", "salary", null, 50_000, "DKK", TransactionDirection.DEBIT,
+                LocalDate.of(2026, 10, 1), null, null, "Østbo Boligforening", List.of("BS HUSLEJE ØSTBO BOLIGFORENING"));
         var in = dated("in", "savings", TransactionDirection.CREDIT, 50_000, 0);
 
-        assertThat(categorizer.categorize(List.of(stake, in))).extracting(r -> r.category())
-                .containsExactly(Category.GAMBLING, Category.UNKNOWN);
+        assertThat(categorizer.categorize(List.of(rent, in))).extracting(r -> r.category())
+                .containsExactly(Category.HOUSING_RENT, Category.UNKNOWN);
     }
 
     private static Transaction dated(String id, String account, TransactionDirection direction, long amountMinor,
@@ -124,6 +112,17 @@ class KeywordCategorizerTest {
     void categorizesFromTheMerchantLabel(TransactionDirection direction, MerchantLabel label, Category expected) {
         assertThat(categorizer.categorize(List.of(labelled("tx-1", direction, label, "SYNTHETIC MERCHANT"))))
                 .singleElement().satisfies(result -> assertThat(result.category()).isEqualTo(expected));
+    }
+
+    @Test
+    void recognizesNoMerchantByName() {
+        var stake = new Transaction("stake", "account-a", null, 100, "DKK", TransactionDirection.DEBIT,
+                null, null, null, "LeoVegas Gaming plc", List.of("LEOVEGAS.DK MALTA"));
+        var inkasso = new Transaction("inkasso", "account-a", null, 100, "DKK", TransactionDirection.DEBIT,
+                null, null, null, "Lowell Danmark A/S", List.of("BS LOWELL AFDRAG"));
+
+        assertThat(categorizer.categorize(List.of(stake, inkasso))).extracting(r -> r.category())
+                .containsExactly(Category.UNKNOWN, Category.UNKNOWN);
     }
 
     @Test
