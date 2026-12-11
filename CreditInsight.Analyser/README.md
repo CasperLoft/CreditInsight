@@ -111,7 +111,7 @@ without representing one.
 ## Merchant categorization
 
 The Analyser calls the separate Categorizer synchronously before running rules. Configure
-`CATEGORIZER_ADDRESS` (default `localhost:9091`) and `CATEGORIZER_TIMEOUT` (default `PT5S`);
+`CATEGORIZER_ADDRESS` (default `localhost:9091`) and `CATEGORIZER_TIMEOUT` (default `PT12S`);
 Aspire supplies the endpoint. Transaction IDs must be unique within an analysis and are used as
 descriptor IDs. Results are joined by ID and exposed with the original MCC, Visa evidence,
 merchant label and its source and explanation. Missing, duplicate, unexpected, or inconsistent

@@ -32,6 +32,38 @@ diff -u src/main/resources/visa-mcc-catalog.json /tmp/visa-mcc-catalog.json
 
 ## AI fallback (synthetic data only)
 
-For descriptors with an omitted MCC, the service can send sanitized merchant text to Claude. Set `ANTHROPIC_API_KEY`, `CATEGORIZER_AI_MODEL` (a model supporting structured outputs), and optionally `CATEGORIZER_AI_TIMEOUT` (ISO-8601 duration, default `PT3S`) externally. With no credentials or model, eligible items remain unknown and the batch is incomplete. No SDK or application retry is used. The call budget is capped by the gRPC deadline with 200 ms reserved for the response.
+For descriptors with an omitted MCC, the service can send sanitized merchant text to Claude. Set `ANTHROPIC_API_KEY`, `CATEGORIZER_AI_MODEL` (a model supporting structured outputs), and optionally `CATEGORIZER_AI_TIMEOUT` (ISO-8601 duration, default `PT10S`) externally. With no credentials or model, eligible items remain unknown and the batch is incomplete. No SDK or application retry is used. The call budget is capped by the gRPC deadline with 200 ms reserved for the response. The Analyser's Categorizer deadline defaults to 12 seconds, while the API's analysis deadline defaults to 30 seconds; shorter upstream deadlines still take precedence.
 
 The filter rejects URLs, email addresses and inputs longer than 256 characters, removes tokens containing digits and punctuation, and normalizes case and whitespace. It is not a personal-data detector: callers must supply synthetic data only. Sanitization can remove meaningful merchant information and merge distinct names. Duplicate sanitized names are sent once, with descriptor associations retained locally. Claude echoes each sanitized name; duplicate, missing, or unexpected names invalidate the response, and reordered results are matched by name. Claude receives only those names and the closed label vocabulary, never IDs or transaction fields. Only a valid known label with a nonempty explanation and self-reported `high` confidence is accepted. This confidence is not calibrated; it is a prototype gate, not evidence of accuracy. Invalid, missing, refused or low-confidence results remain unknown and mark the batch incomplete; MCC results survive provider failures. `incomplete` describes unresolved eligible fallback items, not unknown labels caused by supplied MCCs. Its presence is explicit, so clients can distinguish an older server that does not report status from a complete batch. No real-customer data, automated credit decisions, or production readiness is implied.
+
+## Live synthetic evaluation
+
+The AppHost forwards its `Parameters:anthropic-api-key` user secret to the Categorizer when present. Configure `Parameters:categorizer-ai-model` separately, for example via `Parameters__categorizer-ai-model=claude-haiku-5-5` in the AppHost environment. Choose a model available to the work account that supports structured outputs. An unconfigured key or model leaves the fallback unavailable; the rest of the application can start. Do not commit credentials or paste them into logs.
+
+### Developer setup
+
+Each developer needs an authorized Anthropic API key obtained through the team's approved secret-sharing process; .NET user secrets are local to the developer's account and are not shared by Git. From the repository root, run the following command and enter the key at the hidden prompt (Python 3 and the .NET SDK are required):
+
+```sh
+python3 -c 'import getpass,json,subprocess; key=getpass.getpass("Anthropic API key: "); subprocess.run(["dotnet","user-secrets","set","--project","CreditInsight.AppHost/CreditInsight.AppHost.csproj"], input=json.dumps({"Parameters:anthropic-api-key":key}), text=True, check=True)'
+```
+
+Set an available model when starting Aspire. For example, from the repository root on macOS/Linux, run `env 'Parameters__categorizer-ai-model=claude-haiku-5-5' aspire run --apphost CreditInsight.AppHost/CreditInsight.AppHost.csproj`. In PowerShell, set `${env:Parameters__categorizer-ai-model} = "claude-haiku-5-5"` before starting Aspire. A model name is not a credential. The AI fallback remains limited to explicitly opted-in synthetic requests, and calls incur API charges. Remove the local key when no longer needed with `dotnet user-secrets remove --project CreditInsight.AppHost/CreditInsight.AppHost.csproj Parameters:anthropic-api-key`.
+
+The test below makes two billable API requests. It uses only the synthetic fixtures in `src/test/resources/claude-evaluation-v1.json`. The model is passed explicitly; the API key is read from the AppHost user-secrets store into the child process environment, not printed or passed as a command argument. Run from this directory after setting the secret:
+
+```sh
+export CATEGORIZER_AI_MODEL=claude-haiku-5-5
+python3 -c 'import json,os,pathlib,subprocess; p=pathlib.Path.home()/".microsoft/usersecrets/e1735576-40ce-4d2e-9e59-cfeea5940630/secrets.json"; d=json.loads(p.read_text(encoding="utf-8-sig")); e=os.environ.copy(); e["ANTHROPIC_API_KEY"]=d.get("Parameters:anthropic-api-key") or d.get("Parameters",{}).get("anthropic-api-key", ""); e["CREDITINSIGHT_CLAUDE_LIVE_EVAL"]="true"; raise SystemExit(subprocess.run(["./mvnw", "-Dtest=ClaudeLiveEvaluationTest", "test"],env=e).returncode)'
+```
+
+`target/claude-evaluation.json` contains expected and actual labels, sources, batch status, provider HTTP status and token counts when available, error types, model, dataset and prompt versions, and the first and subsequent call latencies. It deliberately omits keys, HTTP bodies and exception messages. The test allows a 60-second provider deadline to observe the live service; that does not change the application's default 10-second timeout. Increase the prompt version in `ClaudeMerchantLabelProvider` when changing its instructions.
+
+### Recorded run: 11 December 2026
+
+- `claude-haiku-5-5`, `merchant-label-v1`, `synthetic-merchants-v1`: two successful HTTP 200 requests. All seven fixture expectations matched in both runs, including an MCC lookup, a rejected URL and two descriptors deduplicated after sanitization. The ambiguous descriptor remained unknown. Both batches were incomplete, as expected for unresolved synthetic inputs.
+- Expected → actual in each run: grocery and its duplicate `GROCERY_RETAILER` → `GROCERY_RETAILER`; fuel `MOTOR_FUEL_RETAILER` → `MOTOR_FUEL_RETAILER`; restaurant `FOOD_SERVICE` → `FOOD_SERVICE`; ambiguous and rejected inputs `UNKNOWN` → `UNKNOWN`; MCC `5411` `GROCERY_RETAILER` → `GROCERY_RETAILER`. The three merchant types were sourced from AI; the MCC was sourced from MCC lookup. No provider errors were recorded.
+- First call: 3,578 ms, 822 input and 348 output tokens. Subsequent call: 2,095 ms, 822 input and 355 output tokens. This sample is too small to characterize latency; the first call exceeded the previous 3-second limit, so the prototype defaults were increased to 10 seconds for Claude and 12 seconds for the Categorizer RPC.
+- At the published Haiku 5.5 short-prompt rates of $0.10 per million input tokens and $0.50 per million output tokens, the two calls are estimated at $0.000516 total, before account-specific pricing or other charges. [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+- This deliberately small, easy synthetic fixture is a connectivity and behavior check, not an accuracy estimate or production validation. A broader labelled evaluation, calibrated quality targets, privacy and retention assessment, and an appropriate end-to-end deadline remain open under [CRED-32](https://keyhole.atlassian.net/browse/CRED-32).
+- An additional synthetic gRPC request on 11 December passed through the Aspire-launched Analyser and Categorizer using the AppHost user secret and the configured model. It returned an AI-sourced grocery label with an explanation and an MCC-sourced grocery label in the same complete batch. This tested the Analyser gRPC boundary, not the .NET bank-data API.

@@ -24,7 +24,7 @@ final class MerchantCategorizer implements DisposableBean {
 
     @org.springframework.beans.factory.annotation.Autowired
     MerchantCategorizer(@Value("${categorizer.address:localhost:9091}") String address,
-            @Value("${categorizer.timeout:PT5S}") Duration timeout,
+            @Value("${categorizer.timeout:PT12S}") Duration timeout,
             @Value("${categorizer.synthetic-ai-enabled:false}") boolean syntheticAiEnabled) {
         if (timeout.isZero() || timeout.isNegative()) throw new IllegalArgumentException("categorizer.timeout must be positive");
         // Aspire supplies an http:// endpoint; standalone configuration may use host:port.
@@ -41,7 +41,7 @@ final class MerchantCategorizer implements DisposableBean {
             java.util.function.Function<CategorizeMerchantsRequest, CategorizeMerchantsResponse> call) {
         this.channel = null;
         this.stub = null;
-        this.timeout = Duration.ofSeconds(5);
+        this.timeout = Duration.ofSeconds(12);
         this.syntheticAiEnabled = syntheticAiEnabled;
         this.call = call;
     }

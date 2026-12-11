@@ -71,6 +71,13 @@ class MerchantFallbackTest {
             assertThat(result.getResults(1).getMerchantLabel()).isEqualTo(MerchantLabel.MERCHANT_LABEL_UNKNOWN);
         }
     }
+    @Test void missingClaudeConfigurationPreservesMccAndMarksIncomplete() {
+        var result = run(new ClaudeMerchantLabelProvider("", ""), Duration.ofSeconds(1),
+                item("mcc", "").setMerchantCategoryCode("5411").build(), item("ai", "synthetic shop").build());
+        assertThat(result.getIncomplete()).isTrue();
+        assertThat(result.getResults(0).getMerchantLabelSource()).isEqualTo(CategorySource.CATEGORY_SOURCE_MCC);
+        assertThat(result.getResults(1).getMerchantLabel()).isEqualTo(MerchantLabel.MERCHANT_LABEL_UNKNOWN);
+    }
     @Test void deadlineReservesTimeAndSkipsProvider() throws Exception {
         var scheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
         var context = Context.current().withDeadline(Deadline.after(100, TimeUnit.MILLISECONDS), scheduler);
