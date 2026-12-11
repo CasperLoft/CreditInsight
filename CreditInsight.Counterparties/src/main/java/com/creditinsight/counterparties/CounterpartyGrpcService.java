@@ -16,7 +16,7 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
     private final MerchantLabelProvider provider;
     private final Duration timeout;
     CounterpartyGrpcService(MccCategoryLookup lookup, MerchantLabelProvider provider,
-                                      @Value("${counterparties.ai.timeout:PT3S}") Duration timeout) {
+                                      @Value("${counterparties.ai.timeout:PT10S}") Duration timeout) {
         this.lookup = lookup; this.provider = provider; this.timeout = timeout;
     }
     @Override public void categorizeMerchants(CategorizeMerchantsRequest request, StreamObserver<CategorizeMerchantsResponse> observer) {

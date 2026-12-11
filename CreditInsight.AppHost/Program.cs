@@ -50,6 +50,19 @@ var counterparties = builder.AddExecutable(
     .WithHttpEndpoint(port: counterpartiesPort, targetPort: counterpartiesPort, name: "grpc", isProxied: false)
     .WithEnvironment("SPRING_GRPC_SERVER_PORT", counterpartiesPort.ToString());
 
+// Claude is optional and receives only synthetic descriptors when explicitly enabled.
+// Do not make an unset secret or model a prerequisite for starting the application.
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Parameters:anthropic-api-key"]))
+{
+    var claudeKey = builder.AddParameter("anthropic-api-key", secret: true);
+    counterparties.WithEnvironment("ANTHROPIC_API_KEY", claudeKey);
+}
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Parameters:counterparties-ai-model"]))
+{
+    var claudeModel = builder.AddParameter("counterparties-ai-model");
+    counterparties.WithEnvironment("COUNTERPARTIES_AI_MODEL", claudeModel);
+}
+
 // The Analyser can still return totals and flags while the Counterparties service is starting or unavailable.
 analyser.WithEnvironment("COUNTERPARTIES_ADDRESS", counterparties.GetEndpoint("grpc"));
 

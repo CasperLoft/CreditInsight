@@ -1,0 +1,12 @@
+{
+  "version": "synthetic-merchants-v1",
+  "cases": [
+    {"id":"grocery", "text":"Imaginary Grocery Supermarket", "expected":"MERCHANT_LABEL_GROCERY_RETAILER"},
+    {"id":"grocery-duplicate", "text":"Imaginary Grocery Supermarket 123", "expected":"MERCHANT_LABEL_GROCERY_RETAILER"},
+    {"id":"fuel", "text":"Imaginary Motor Fuel Station", "expected":"MERCHANT_LABEL_MOTOR_FUEL_RETAILER"},
+    {"id":"restaurant", "text":"Imaginary Restaurant Cafe", "expected":"MERCHANT_LABEL_FOOD_SERVICE"},
+    {"id":"ambiguous", "text":"Imaginary Services", "expected":"MERCHANT_LABEL_UNKNOWN"},
+    {"id":"rejected", "text":"https://example.com", "expected":"MERCHANT_LABEL_UNKNOWN"},
+    {"id":"mcc", "text":"unused", "mcc":"5411", "expected":"MERCHANT_LABEL_GROCERY_RETAILER"}
+  ]
+}
