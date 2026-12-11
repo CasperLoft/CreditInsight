@@ -50,6 +50,19 @@ var categorizer = builder.AddExecutable(
     .WithHttpEndpoint(port: categorizerPort, targetPort: categorizerPort, name: "grpc", isProxied: false)
     .WithEnvironment("SPRING_GRPC_SERVER_PORT", categorizerPort.ToString());
 
+// Claude is optional and receives only synthetic descriptors when explicitly enabled.
+// Do not make an unset secret or model a prerequisite for starting the application.
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Parameters:anthropic-api-key"]))
+{
+    var claudeKey = builder.AddParameter("anthropic-api-key", secret: true);
+    categorizer.WithEnvironment("ANTHROPIC_API_KEY", claudeKey);
+}
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Parameters:categorizer-ai-model"]))
+{
+    var claudeModel = builder.AddParameter("categorizer-ai-model");
+    categorizer.WithEnvironment("CATEGORIZER_AI_MODEL", claudeModel);
+}
+
 // The Analyser can still return totals and flags while the Categorizer is starting or unavailable.
 analyser.WithEnvironment("CATEGORIZER_ADDRESS", categorizer.GetEndpoint("grpc"));
 

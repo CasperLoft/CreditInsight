@@ -13,6 +13,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -23,11 +25,20 @@ final class ClaudeMerchantLabelProvider implements MerchantLabelProvider {
     private final HttpClient http = HttpClient.newHttpClient();
     private final String key;
     private final String model;
+    private final Consumer<Usage> usageObserver;
+    static final String PROMPT_VERSION = "merchant-label-v1";
+    record Usage(int status, long inputTokens, long outputTokens) { }
 
+    @Autowired
     ClaudeMerchantLabelProvider(@Value("${categorizer.ai.api-key:}") String key,
                                 @Value("${categorizer.ai.model:}") String model) {
+        this(key, model, ignored -> { });
+    }
+
+    ClaudeMerchantLabelProvider(String key, String model, Consumer<Usage> usageObserver) {
         this.key = key;
         this.model = model;
+        this.usageObserver = usageObserver;
     }
 
     @Override
@@ -54,7 +65,13 @@ final class ClaudeMerchantLabelProvider implements MerchantLabelProvider {
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
         // Plain JDK HTTP client: no SDK retry policy or automatic application retries.
         var response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() != 200) throw new IllegalStateException("Claude request failed");
+        if (response.statusCode() != 200) {
+            usageObserver.accept(new Usage(response.statusCode(), -1, -1));
+            throw new IllegalStateException("Claude request failed (HTTP " + response.statusCode() + ")");
+        }
+        var usage = json.readTree(response.body()).path("usage");
+        usageObserver.accept(new Usage(response.statusCode(), usage.path("input_tokens").asLong(-1),
+                usage.path("output_tokens").asLong(-1)));
         return parseResponse(response.body(), merchants);
     }
 
