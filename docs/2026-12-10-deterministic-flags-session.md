@@ -113,3 +113,20 @@ replaces the classes underneath the live process; lazily loaded classes then mix
   bills. Henrik has two "RENTER OVERTRÆK" in the window and does not raise it. Monthly overdraft interest over a 90-day
   window reaches 3 and does: being over the limit every month is worth a look.
 - Sources: https://danskelove.dk/renteloven/9b, https://www.lovguiden.dk/praksisoversigt/penge-og-finansvaesen/rykkergebyrer-og-inkassoomkostninger
+
+## PR #16 review (2026-12-11)
+
+Casper's review asked for three changes beyond the currency fix:
+
+- **Own-account transfers need transfer wording.** Equal amounts on two accounts within three days also fit an unrelated
+  payment in and a purchase out, which hid the purchase from spending. Both sides must now be described as a transfer
+  and have no MCC. An ambiguous pair stays `UNKNOWN`, so the debit counts as spending: the error goes toward raising a
+  flag, not hiding one. No persona pair was lost.
+- **`CATEGORIZATION_INCOMPLETE` instead of a fallback.** Mapping MCCs inside the Analyser when Counterparties is down would
+  copy its MCC table and undo the CRED-34 boundary. The flag says which checks could be missing; severity Medium so it
+  is not overlooked. It is raised in `GrpcTransactionAnalyser`, the only place that knows the categorization status.
+- **Income may be incomplete.** `incomeMinor > 0` does not prove all income was recognized. Unrecognized (`UNKNOWN`)
+  credits of 10% or more of recognized income now lower the budget flags to Low and stop the gambling share from
+  raising the severity. 10% is provisional. Flags are lowered, not dropped, so the employee still sees the figures.
+  Side effect: Mikkel's gambling payouts arrive by transfer and are unrecognized (about 19% of income), so his share no
+  longer counts; he stays High on repeat-deposit days. Recognizing payouts by name in Counterparties would restore it.

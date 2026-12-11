@@ -88,6 +88,36 @@ class BudgetRulesTest {
     }
 
     @Test
+    void lowersTheSeverityWhenIncomeMayBeIncomplete() {
+        // A pension of 3,000 DKK a month the categorizer missed: 10% of the recognized salary.
+        List<String> fixed = months(3_000_000, 3_600_000, 500_000);
+        for (int month = 0; month < 3; month++) {
+            add(Category.UNKNOWN, TransactionDirection.CREDIT, 300_000, month * 30 + 15);
+        }
+
+        AnalysisFlag flag = single();
+
+        assertThat(flag.code()).isEqualTo("NEGATIVE_DISPOSABLE");
+        assertThat(flag.severity()).isEqualTo(FlagSeverity.LOW);
+        assertThat(flag.transactionIds()).containsExactlyElementsOf(fixed);
+        assertThat(flag.explanation()).endsWith(
+                "Income may be incomplete: another 3044 DKK per month came in that was not recognized as income.");
+        assertThat(flag.reason()).endsWith("Severity LOW instead of HIGH: unrecognized credits are 10.0% of income, ≥ 10%.");
+    }
+
+    @Test
+    void keepsTheSeverityWhenFewCreditsAreUnrecognized() {
+        months(3_000_000, 1_200_000, 2_000_000);
+        add(Category.UNKNOWN, TransactionDirection.CREDIT, 800_000, 40);
+
+        AnalysisFlag flag = single();
+
+        assertThat(flag.code()).isEqualTo("SPENDING_EXCEEDS_INCOME");
+        assertThat(flag.severity()).isEqualTo(FlagSeverity.MEDIUM);
+        assertThat(flag.explanation()).doesNotContain("incomplete");
+    }
+
+    @Test
     void givesTotalsOverThePeriodWithoutDates() {
         transactions.add(new CategorizedTransaction(new Transaction("in", "a", null, 1_000_000, "DKK",
                 TransactionDirection.CREDIT, null, null, null, null, List.of()), Category.INCOME_SALARY));
@@ -98,8 +128,9 @@ class BudgetRulesTest {
     }
 
     private List<AnalysisFlag> flags() {
-        return Stream.of(new NegativeDisposableRule(), new HighFixedCostRatioRule(BudgetThresholds.PROVISIONAL),
-                        new SpendingExceedsIncomeRule())
+        return Stream.of(new NegativeDisposableRule(BudgetThresholds.PROVISIONAL),
+                        new HighFixedCostRatioRule(BudgetThresholds.PROVISIONAL),
+                        new SpendingExceedsIncomeRule(BudgetThresholds.PROVISIONAL))
                 .flatMap(rule -> rule.evaluate(transactions).stream()).toList();
     }
 

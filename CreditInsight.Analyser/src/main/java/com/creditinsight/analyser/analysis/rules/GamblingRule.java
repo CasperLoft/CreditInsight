@@ -7,6 +7,7 @@ import com.creditinsight.analyser.analysis.model.CategorizedTransaction;
 import com.creditinsight.analyser.analysis.model.Category;
 import com.creditinsight.analyser.analysis.model.FlagSeverity;
 import com.creditinsight.analyser.analysis.model.Transaction;
+import com.creditinsight.analyser.analysis.model.TransactionDirection;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
@@ -34,16 +35,19 @@ import java.util.stream.Collectors;
  *   <li>Low: any other gambling.</li>
  * </ul>
  * Income is the sum of credits in an income category. Without any, the share is not available and the other criteria
- * decide. Days, monthly averages and the trend use dated transactions only.
+ * decide. When income may be incomplete ({@link BudgetThresholds#unrecognizedCreditPct()}), the share is reported
+ * against recognized income but does not raise the severity. Days, monthly averages and the trend use dated transactions only.
  */
 public final class GamblingRule implements AnalysisRule {
     static final String CODE = "GAMBLING";
     private static final BigDecimal DAYS_PER_MONTH = new BigDecimal("30.4375");
 
     private final GamblingThresholds thresholds;
+    private final BudgetThresholds budgetThresholds;
 
-    public GamblingRule(GamblingThresholds thresholds) {
+    public GamblingRule(GamblingThresholds thresholds, BudgetThresholds budgetThresholds) {
         this.thresholds = Objects.requireNonNull(thresholds, "thresholds");
+        this.budgetThresholds = Objects.requireNonNull(budgetThresholds, "budgetThresholds");
     }
 
     @Override
@@ -58,7 +62,8 @@ public final class GamblingRule implements AnalysisRule {
         long periodDays = period == null ? 0 : ChronoUnit.DAYS.between(period.start(), period.end()) + 1;
 
         List<CurrencyFigures> figures = new TreeSet<>(stakes.stream().map(Transaction::currency).toList()).stream()
-                .map(currency -> CurrencyFigures.of(currency, transactions, stakes, winnings, period, periodDays))
+                .map(currency -> CurrencyFigures.of(currency, transactions, stakes, winnings, period, periodDays,
+                        budgetThresholds))
                 .toList();
         Map<LocalDate, Long> depositsPerDay = stakes.stream().map(Transaction::date).filter(Objects::nonNull)
                 .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
@@ -72,8 +77,13 @@ public final class GamblingRule implements AnalysisRule {
 
         List<String> high = new ArrayList<>();
         List<String> medium = new ArrayList<>();
+        List<String> notUsed = new ArrayList<>();
         for (CurrencyFigures f : figures) {
             if (f.sharePct() == null) {
+                continue;
+            }
+            if (f.incomeMayBeIncomplete()) {
+                notUsed.add(f.currency());
                 continue;
             }
             if (f.sharePct() >= thresholds.shareHighPct()) {
@@ -108,7 +118,7 @@ public final class GamblingRule implements AnalysisRule {
                 .map(CategorizedTransaction::transactionId).toList();
         return List.of(new AnalysisFlag(CODE,
                 explain(figures, counterparties, depositsPerDay.size(), repeatDays, periodDays),
-                reason(severity, high, medium), severity, ids));
+                reason(severity, high, medium, notUsed), severity, ids));
     }
 
     private String explain(List<CurrencyFigures> figures, long operators, int days, long repeatDays, long periodDays) {
@@ -119,7 +129,9 @@ public final class GamblingRule implements AnalysisRule {
                     : Amounts.formatWhole(BigDecimal.valueOf(f.stakedMinor()).multiply(DAYS_PER_MONTH)
                             .divide(BigDecimal.valueOf(periodDays), MathContext.DECIMAL64), f.currency())
                             + " per month on average";
-            String share = f.sharePct() == null ? "no categorized income" : pct(f.sharePct()) + " of income";
+            String share = f.sharePct() == null ? "no categorized income"
+                    : f.incomeMayBeIncomplete() ? pct(f.sharePct()) + " of recognized income; income may be incomplete"
+                    : pct(f.sharePct()) + " of income";
             return spend + " (" + share + ")";
         }).collect(Collectors.joining("; ")));
         if (operators > 0) {
@@ -155,15 +167,18 @@ public final class GamblingRule implements AnalysisRule {
         return text.toString();
     }
 
-    private String reason(FlagSeverity severity, List<String> high, List<String> medium) {
+    private String reason(FlagSeverity severity, List<String> high, List<String> medium, List<String> notUsed) {
         String why = switch (severity) {
             case HIGH -> String.join("; ", high);
             case MEDIUM -> String.join("; ", medium);
             case LOW -> "below the medium thresholds (share of income ≥ %s%%, ≥ %s gambling days per month)"
                     .formatted(num(thresholds.shareMediumPct()), num(thresholds.daysPerMonthMedium()));
         };
-        return "Rule GAMBLING: raised by any transaction categorized GAMBLING. Severity %s: %s. Thresholds are provisional."
-                .formatted(severity, why);
+        String caveat = notUsed.isEmpty() ? ""
+                : " Share of income not used (%s): unrecognized credits are ≥ %s%% of income, so income may be incomplete."
+                        .formatted(String.join(", ", notUsed), num(budgetThresholds.unrecognizedCreditPct()));
+        return "Rule GAMBLING: raised by any transaction categorized GAMBLING. Severity %s: %s.%s Thresholds are provisional."
+                .formatted(severity, why, caveat);
     }
 
     private static List<Transaction> ofCategory(List<CategorizedTransaction> transactions, Category category) {
@@ -183,17 +198,24 @@ public final class GamblingRule implements AnalysisRule {
      * Gambling figures in one currency. {@code sharePct} is null without income in that currency; {@code trend} is
      * null without enough dated data, and infinite when nothing was staked in the first third of the period.
      */
-    private record CurrencyFigures(String currency, long stakedMinor, long wonMinor, Double sharePct, Double trend) {
+    private record CurrencyFigures(String currency, long stakedMinor, long wonMinor, Double sharePct,
+                                   boolean incomeMayBeIncomplete, Double trend) {
 
         static CurrencyFigures of(String currency, List<CategorizedTransaction> all, List<Transaction> stakes,
-                                  List<Transaction> winnings, AnalysisPeriod period, long periodDays) {
+                                  List<Transaction> winnings, AnalysisPeriod period, long periodDays,
+                                  BudgetThresholds budgetThresholds) {
             List<Transaction> staked = inCurrency(stakes, currency);
             long stakedMinor = sum(staked);
             long wonMinor = sum(inCurrency(winnings, currency));
             long incomeMinor = sum(all.stream().filter(t -> t.category().isIncome())
                     .map(CategorizedTransaction::transaction).filter(t -> t.currency().equals(currency)).toList());
+            long unrecognizedMinor = sum(all.stream().filter(t -> t.category() == Category.UNKNOWN
+                            && t.transaction().direction() == TransactionDirection.CREDIT)
+                    .map(CategorizedTransaction::transaction).filter(t -> t.currency().equals(currency)).toList());
             Double share = incomeMinor == 0 ? null : 100.0 * stakedMinor / incomeMinor;
-            return new CurrencyFigures(currency, stakedMinor, wonMinor, share, trend(staked, period, periodDays));
+            return new CurrencyFigures(currency, stakedMinor, wonMinor, share,
+                    budgetThresholds.incomeMayBeIncomplete(incomeMinor, unrecognizedMinor),
+                    trend(staked, period, periodDays));
         }
 
         // A third of the period: day index i is in the first third when 3i < n, in the last when 3i >= 2n.

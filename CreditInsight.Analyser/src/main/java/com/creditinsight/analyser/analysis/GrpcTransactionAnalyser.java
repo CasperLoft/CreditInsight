@@ -1,5 +1,6 @@
 package com.creditinsight.analyser.analysis;
 
+import com.creditinsight.analyser.analysis.model.AnalysisFlag;
 import com.creditinsight.analyser.analysis.model.CurrencyBudget;
 import com.creditinsight.analyser.analysis.model.FlagSeverity;
 import com.creditinsight.analyser.analysis.model.Transaction;
@@ -8,12 +9,15 @@ import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisResult;
 import com.creditinsight.analysis.v1.AnalysisStatus;
 import com.creditinsight.analysis.v1.AnalysisSummary;
+import com.creditinsight.analysis.v1.CategorizationStatus;
 import com.creditinsight.analysis.v1.CurrencyTotal;
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
@@ -21,6 +25,7 @@ import org.springframework.stereotype.Component;
 /** Maps the shared contract to the transport-independent analysis coordinator. */
 @Component
 class GrpcTransactionAnalyser implements TransactionAnalyser {
+    static final String CATEGORIZATION_INCOMPLETE = "CATEGORIZATION_INCOMPLETE";
     private final AnalysisCoordinator coordinator;
     private final CounterpartiesClient counterparties;
 
@@ -57,13 +62,33 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
                 .setSummary(summary)
                 .setCategorizationStatus(categorization.status())
                 .addAllMerchantCategories(transactions.stream().map(Transaction::merchantCategory).toList());
-        for (var flag : result.flags()) {
+        var flags = new ArrayList<>(result.flags());
+        categorizationIncomplete(categorization.status()).ifPresent(flags::add);
+        for (var flag : flags) {
             response.addFlags(com.creditinsight.analysis.v1.AnalysisFlag.newBuilder()
                     .setRuleId(flag.code()).setExplanation(flag.explanation()).setReason(flag.reason())
                     .setSeverity(toContract(flag.severity()))
                     .addAllTransactionIds(flag.transactionIds()));
         }
         return response.build();
+    }
+
+    /**
+     * Without complete merchant labels, the flags that depend on them (gambling, debt collection, cash withdrawals) can
+     * miss transactions, so the findings say so instead of only the categorization status.
+     */
+    static Optional<AnalysisFlag> categorizationIncomplete(CategorizationStatus status) {
+        if (status == CategorizationStatus.CATEGORIZATION_STATUS_COMPLETE) {
+            return Optional.empty();
+        }
+        String cause = status == CategorizationStatus.CATEGORIZATION_STATUS_INCOMPLETE
+                ? "returned an incomplete result" : "was unavailable or returned no status";
+        return Optional.of(new AnalysisFlag(CATEGORIZATION_INCOMPLETE,
+                "Merchant categorization did not complete, so some transactions have no merchant category. Gambling, "
+                        + "debt collection and cash withdrawals may be missing from the flags, and fixed costs such as "
+                        + "utilities may count as other spending. Check the transactions manually.",
+                "Rule CATEGORIZATION_INCOMPLETE: the Counterparties service %s.".formatted(cause),
+                FlagSeverity.MEDIUM, List.of()));
     }
 
     /** Rejects a transaction the contract does not allow, so rules never see half-valid data. */

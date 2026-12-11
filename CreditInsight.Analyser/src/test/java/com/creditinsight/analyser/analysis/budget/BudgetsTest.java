@@ -26,7 +26,7 @@ class BudgetsTest {
                 debit(Category.GAMBLING, 40_000),
                 debit(Category.TRANSFER_OWN_ACCOUNT, 200_000)));
 
-        assertThat(budgets).containsExactly(new CurrencyBudget("DKK", 3_000_000, 1_050_000, 440_000));
+        assertThat(budgets).containsExactly(new CurrencyBudget("DKK", 3_000_000, 1_050_000, 440_000, 50_000));
         assertThat(budgets.get(0).disposableMinor()).isEqualTo(1_950_000);
         assertThat(budgets.get(0).remainingMinor()).isEqualTo(1_510_000);
     }
@@ -38,7 +38,7 @@ class BudgetsTest {
 
         assertThat(Budgets.calculate(List.of(new CategorizedTransaction(sek, Category.GROCERIES),
                 credit(Category.INCOME_SALARY, 100))))
-                .containsExactly(new CurrencyBudget("DKK", 100, 0, 0), new CurrencyBudget("SEK", 0, 0, 700));
+                .containsExactly(new CurrencyBudget("DKK", 100, 0, 0, 0), new CurrencyBudget("SEK", 0, 0, 700, 0));
         assertThat(Budgets.calculate(List.of())).isEmpty();
     }
 

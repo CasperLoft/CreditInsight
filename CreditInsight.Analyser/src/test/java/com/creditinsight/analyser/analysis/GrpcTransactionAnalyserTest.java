@@ -8,6 +8,8 @@ import com.creditinsight.analyser.analysis.model.Category;
 import com.creditinsight.analyser.analysis.rules.DebtCollectionRule;
 import com.creditinsight.analyser.analysis.rules.GamblingRule;
 import com.creditinsight.analyser.analysis.rules.GamblingThresholds;
+import com.creditinsight.analyser.analysis.rules.BudgetThresholds;
+import io.grpc.Status;
 import com.creditinsight.counterparties.v1.CategorizeMerchantsResponse;
 import com.creditinsight.counterparties.v1.CategorySource;
 import com.creditinsight.counterparties.v1.MerchantCategory;
@@ -20,9 +22,19 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class GrpcTransactionAnalyserTest {
-    // A Counterparties service that answers nothing, so every merchant label is unknown.
-    private static final CounterpartiesClient NO_LABELS =
-            new CounterpartiesClient(false, request -> CategorizeMerchantsResponse.getDefaultInstance());
+    // A Counterparties service that completes without recognizing any merchant.
+    private static final CounterpartiesClient NO_LABELS = new CounterpartiesClient(false, request -> {
+        var response = CategorizeMerchantsResponse.newBuilder().setIncomplete(false);
+        for (var descriptor : request.getDescriptorsList()) {
+            var result = MerchantCategory.newBuilder().setDescriptorId(descriptor.getDescriptorId())
+                    .setSource(CategorySource.CATEGORY_SOURCE_UNKNOWN)
+                    .setMerchantLabel(MerchantLabel.MERCHANT_LABEL_UNKNOWN)
+                    .setMerchantLabelSource(CategorySource.CATEGORY_SOURCE_UNKNOWN);
+            if (descriptor.hasMerchantCategoryCode()) result.setMerchantCategoryCode(descriptor.getMerchantCategoryCode());
+            response.addResults(result);
+        }
+        return response.build();
+    });
 
     @Test
     void mapsSeverityAndEveryTransactionIdOfAFlagToTheContract() {
@@ -89,6 +101,37 @@ class GrpcTransactionAnalyserTest {
     }
 
     @Test
+    void saysInTheFlagsWhenTheCounterpartiesServiceIsUnavailable() {
+        var unavailable = new CounterpartiesClient(false, request -> {
+            throw Status.UNAVAILABLE.asRuntimeException();
+        });
+        var analyser = new GrpcTransactionAnalyser(new AnalysisCoordinator(
+                txs -> txs.stream().map(t -> new CategorizedTransaction(t, Category.DEBT_COLLECTION)).toList(),
+                List.of(new DebtCollectionRule())), unavailable);
+
+        var result = analyser.analyse(AnalysisRequest.newBuilder().setAnalysisId("analysis-1")
+                .addTransactions(transaction("tx-1").setMerchantCategoryCode("7995")).build());
+
+        assertThat(result.getFlagsList()).extracting(f -> f.getRuleId())
+                .containsExactly("DEBT_COLLECTION", "CATEGORIZATION_INCOMPLETE");
+        assertThat(result.getFlags(1)).satisfies(flag -> {
+            assertThat(flag.getSeverity()).isEqualTo(FlagSeverity.FLAG_SEVERITY_MEDIUM);
+            assertThat(flag.getExplanation()).contains("Gambling, debt collection and cash withdrawals may be missing");
+            assertThat(flag.getReason()).contains("was unavailable");
+            assertThat(flag.getTransactionIdsList()).isEmpty();
+        });
+    }
+
+    @Test
+    void saysInTheFlagsWhenCategorizationIsIncomplete() {
+        assertThat(GrpcTransactionAnalyser.categorizationIncomplete(
+                com.creditinsight.analysis.v1.CategorizationStatus.CATEGORIZATION_STATUS_INCOMPLETE))
+                .hasValueSatisfying(flag -> assertThat(flag.reason()).contains("returned an incomplete result"));
+        assertThat(GrpcTransactionAnalyser.categorizationIncomplete(
+                com.creditinsight.analysis.v1.CategorizationStatus.CATEGORIZATION_STATUS_COMPLETE)).isEmpty();
+    }
+
+    @Test
     void categorizesFromTheCounterpartiesMerchantLabelBeforeRunningRules() {
         var counterparties = new CounterpartiesClient(false, request -> {
             var response = CategorizeMerchantsResponse.newBuilder().setIncomplete(false);
@@ -102,7 +145,7 @@ class GrpcTransactionAnalyserTest {
             return response.build();
         });
         var analyser = new GrpcTransactionAnalyser(new AnalysisCoordinator(new KeywordCategorizer(),
-                List.of(new GamblingRule(GamblingThresholds.PROVISIONAL))), counterparties);
+                List.of(new GamblingRule(GamblingThresholds.PROVISIONAL, BudgetThresholds.PROVISIONAL))), counterparties);
 
         // The text names no operator: only the MCC makes this gambling.
         var result = analyser.analyse(AnalysisRequest.newBuilder().setAnalysisId("analysis-1")

@@ -8,14 +8,22 @@ import com.creditinsight.analyser.analysis.model.CurrencyBudget;
 import com.creditinsight.analyser.analysis.model.FlagSeverity;
 import com.creditinsight.analyser.analysis.model.TransactionDirection;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Raises {@code NEGATIVE_DISPOSABLE}, severity high, per currency whose fixed costs exceed its income. Lists the
  * fixed-cost transactions in that currency. Not raised without categorized income in the currency, since an income the
- * categorizer missed would make every budget look negative.
+ * categorizer missed would make every budget look negative. Low when income may be incomplete
+ * ({@link BudgetThresholds#unrecognizedCreditPct()}).
  */
 public final class NegativeDisposableRule implements AnalysisRule {
     static final String CODE = "NEGATIVE_DISPOSABLE";
+
+    private final BudgetThresholds thresholds;
+
+    public NegativeDisposableRule(BudgetThresholds thresholds) {
+        this.thresholds = Objects.requireNonNull(thresholds, "thresholds");
+    }
 
     @Override
     public List<AnalysisFlag> evaluate(List<CategorizedTransaction> transactions) {
@@ -26,9 +34,11 @@ public final class NegativeDisposableRule implements AnalysisRule {
                         "Fixed costs are higher than income: %s %s against income of %s, leaving %s before any other spending."
                                 .formatted(period.amount(b.fixedMinor(), b.currency()), period.unit(),
                                         period.amount(b.incomeMinor(), b.currency()),
-                                        period.amount(b.disposableMinor(), b.currency())),
-                        "Rule NEGATIVE_DISPOSABLE: income minus fixed costs is below zero (%s).".formatted(b.currency()),
-                        FlagSeverity.HIGH, fixedCostIds(transactions, b)))
+                                        period.amount(b.disposableMinor(), b.currency()))
+                                + IncomeCaveat.explanation(b, thresholds, period),
+                        "Rule NEGATIVE_DISPOSABLE: income minus fixed costs is below zero (%s).".formatted(b.currency())
+                                + IncomeCaveat.reason(b, thresholds, FlagSeverity.HIGH),
+                        IncomeCaveat.severity(b, thresholds, FlagSeverity.HIGH), fixedCostIds(transactions, b)))
                 .toList();
     }
 

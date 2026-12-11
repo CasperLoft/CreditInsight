@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
  */
 class GamblingRuleTest {
     private static final LocalDate START = LocalDate.of(2026, 9, 5);
-    private final AnalysisRule rule = new GamblingRule(GamblingThresholds.PROVISIONAL);
+    private final AnalysisRule rule = new GamblingRule(GamblingThresholds.PROVISIONAL, BudgetThresholds.PROVISIONAL);
     private final List<CategorizedTransaction> transactions = new ArrayList<>();
     private int nextId;
 
@@ -140,6 +140,20 @@ class GamblingRuleTest {
                 .contains("Net over the period: 100 DKK staked, no winnings identified, "
                         + "2000 SEK staked, no winnings identified.");
         assertThat(flag.reason()).contains("share of income 20.0% ≥ 15% (SEK)").doesNotContain("(DKK)");
+    }
+
+    @Test
+    void theShareOfIncomeDoesNotRaiseTheSeverityWhenIncomeMayBeIncomplete() {
+        salary();
+        add(Category.UNKNOWN, TransactionDirection.CREDIT, 1_000_000, "DKK", 50);
+        add(Category.GAMBLING, TransactionDirection.DEBIT, 1_500_000, "DKK", 45);
+
+        AnalysisFlag flag = single();
+
+        // 15,000 of 75,000 DKK recognized income is 20%, High on its own; 10,000 DKK more came in unrecognized.
+        assertThat(flag.severity()).isEqualTo(FlagSeverity.LOW);
+        assertThat(flag.explanation()).contains("(20.0% of recognized income; income may be incomplete)");
+        assertThat(flag.reason()).contains("Share of income not used (DKK)");
     }
 
     @Test

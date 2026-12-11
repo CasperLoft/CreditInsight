@@ -27,8 +27,10 @@ import java.util.regex.Pattern;
  *       payment. Banks and creditors book these fees themselves, never as a card payment, so a debit with an MCC is a
  *       purchase and never matches. Plain "gebyr" or "renter" is not enough: card fees and loan interest are not
  *       penalties.</li>
- *   <li>A debit and a credit left {@code UNKNOWN}, of equal amount and currency, on two different accounts of the
- *       applicant and at most {@value #TRANSFER_WINDOW_DAYS} days apart, are both {@code TRANSFER_OWN_ACCOUNT}.</li>
+ *   <li>A debit and a credit left {@code UNKNOWN}, both without an MCC and both described as a transfer (overført…,
+ *       overførsel…, egen konto), of equal amount and currency, on two different accounts of the applicant and at most
+ *       {@value #TRANSFER_WINDOW_DAYS} days apart, are both {@code TRANSFER_OWN_ACCOUNT}. A pair with weaker evidence
+ *       stays {@code UNKNOWN}: the debit then counts as spending, never hidden as a transfer.</li>
  * </ul>
  */
 public final class KeywordCategorizer implements TransactionCategorizer {
@@ -43,6 +45,7 @@ public final class KeywordCategorizer implements TransactionCategorizer {
     private static final Pattern COMMUTER_PASS = words("pendlerkort", "periodekort");
     private static final Pattern PENALTY_FEE = words("rykker\\p{L}*", "overtræk\\p{L}*", "morarente\\p{L}*",
             "returgebyr", "afvisningsgebyr", "for\\s+sen\\s+betaling");
+    private static final Pattern TRANSFER = words("overf(?:ø|o|oe)r\\p{L}*", "egen\\s+konto", "egne\\s+konti");
     static final int TRANSFER_WINDOW_DAYS = 3;
 
     @Override
@@ -56,14 +59,14 @@ public final class KeywordCategorizer implements TransactionCategorizer {
         return List.copyOf(result);
     }
 
-    // Pairs each UNKNOWN debit, earliest first, with the nearest-dated unpaired UNKNOWN credit that mirrors it. A
-    // transaction with an MCC is a card payment or refund, never a transfer between the applicant's accounts.
+    // Pairs each UNKNOWN debit, earliest first, with the nearest-dated unpaired UNKNOWN credit that mirrors it. Only
+    // transactions described as a transfer qualify; one with an MCC is a card payment or refund, never a transfer.
     private static void pairOwnAccountTransfers(List<Transaction> transactions, Category[] categories) {
         List<Integer> debits = new ArrayList<>();
         List<Integer> credits = new ArrayList<>();
         for (int i = 0; i < transactions.size(); i++) {
             if (categories[i] == Category.UNKNOWN && transactions.get(i).date() != null
-                    && hasNoMcc(transactions.get(i))) {
+                    && hasNoMcc(transactions.get(i)) && describedAsTransfer(transactions.get(i))) {
                 (transactions.get(i).direction() == TransactionDirection.DEBIT ? debits : credits).add(i);
             }
         }
@@ -126,6 +129,10 @@ public final class KeywordCategorizer implements TransactionCategorizer {
             return Category.TRANSPORT_FIXED;
         }
         return Category.UNKNOWN;
+    }
+
+    private static boolean describedAsTransfer(Transaction transaction) {
+        return TRANSFER.matcher(String.join("\n", transaction.remittanceInformation())).find();
     }
 
     private static boolean hasNoMcc(Transaction transaction) {

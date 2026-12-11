@@ -51,7 +51,9 @@ class RealAnalysisGrpcTests {
             // tx-4 has only a value date, which is used when the booking and transaction dates are missing.
             assertThat(result.getSummary().getPeriodStart()).isEqualTo("2026-09-01");
             assertThat(result.getSummary().getPeriodEnd()).isEqualTo("2026-11-30");
-            assertThat(result.getFlagsCount()).isEqualTo(2);
+            // No Counterparties service runs in this test, so the last flag says categorization did not complete.
+            assertThat(result.getFlagsCount()).isEqualTo(3);
+            assertThat(result.getFlags(2).getRuleId()).isEqualTo("CATEGORIZATION_INCOMPLETE");
             var first = result.getFlags(0);
             assertThat(first.getRuleId()).isEqualTo("POSSIBLE_ACCOUNT_TRANSFER");
             assertThat(first.getExplanation()).isNotBlank();

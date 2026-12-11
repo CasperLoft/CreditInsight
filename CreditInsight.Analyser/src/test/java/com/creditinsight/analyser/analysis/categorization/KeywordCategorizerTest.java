@@ -98,6 +98,32 @@ class KeywordCategorizerTest {
     }
 
     @Test
+    void neverPairsTransactionsThatAreNotDescribedAsTransfers() {
+        // A purchase by bank transfer and an unrelated payment in: same amount, two accounts, one day apart.
+        var paid = new Transaction("paid", "savings", null, 50_000, "DKK", TransactionDirection.DEBIT,
+                LocalDate.of(2026, 10, 1), null, null, "Webshop", List.of("Faktura 1043"), null, null);
+        var received = new Transaction("received", "salary", null, 50_000, "DKK", TransactionDirection.CREDIT,
+                LocalDate.of(2026, 10, 2), null, null, "Jens Hansen", List.of("Tak for lån"), null, null);
+        var halfDescribed = dated("half", "salary", TransactionDirection.CREDIT, 50_000, 0);
+
+        assertThat(categorizer.categorize(List.of(paid, received))).extracting(r -> r.category())
+                .containsExactly(Category.UNKNOWN, Category.UNKNOWN);
+        assertThat(categorizer.categorize(List.of(paid, halfDescribed))).extracting(r -> r.category())
+                .containsExactly(Category.UNKNOWN, Category.UNKNOWN);
+    }
+
+    @Test
+    void pairsTheBanksOwnTransferWording() {
+        var out = new Transaction("out", "savings", null, 50_000, "DKK", TransactionDirection.DEBIT,
+                LocalDate.of(2026, 10, 1), null, null, null, List.of("Overført til Lønkonto"), null, null);
+        var in = new Transaction("in", "salary", null, 50_000, "DKK", TransactionDirection.CREDIT,
+                LocalDate.of(2026, 10, 1), null, null, null, List.of("Fra egen konto"), null, null);
+
+        assertThat(categorizer.categorize(List.of(out, in))).extracting(r -> r.category())
+                .containsExactly(Category.TRANSFER_OWN_ACCOUNT, Category.TRANSFER_OWN_ACCOUNT);
+    }
+
+    @Test
     void neverPairsACardPaymentAsATransfer() {
         // An unlabelled MCC leaves the purchase UNKNOWN, but a card payment is never an own-account transfer.
         var purchase = new Transaction("buy", "savings", null, 50_000, "DKK", TransactionDirection.DEBIT,

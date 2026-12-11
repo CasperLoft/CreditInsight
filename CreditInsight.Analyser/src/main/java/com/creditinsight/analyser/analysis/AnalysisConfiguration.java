@@ -28,16 +28,16 @@ class AnalysisConfiguration {
     AnalysisRule debtCollectionRule() { return new DebtCollectionRule(); }
 
     @Bean
-    AnalysisRule gamblingRule() { return new GamblingRule(GamblingThresholds.PROVISIONAL); }
+    AnalysisRule gamblingRule() { return new GamblingRule(GamblingThresholds.PROVISIONAL, BudgetThresholds.PROVISIONAL); }
 
     @Bean
-    AnalysisRule negativeDisposableRule() { return new NegativeDisposableRule(); }
+    AnalysisRule negativeDisposableRule() { return new NegativeDisposableRule(BudgetThresholds.PROVISIONAL); }
 
     @Bean
     AnalysisRule highFixedCostRatioRule() { return new HighFixedCostRatioRule(BudgetThresholds.PROVISIONAL); }
 
     @Bean
-    AnalysisRule spendingExceedsIncomeRule() { return new SpendingExceedsIncomeRule(); }
+    AnalysisRule spendingExceedsIncomeRule() { return new SpendingExceedsIncomeRule(BudgetThresholds.PROVISIONAL); }
 
     @Bean
     AnalysisRule highCashWithdrawalRule() { return new HighCashWithdrawalRule(CashWithdrawalThresholds.PROVISIONAL); }

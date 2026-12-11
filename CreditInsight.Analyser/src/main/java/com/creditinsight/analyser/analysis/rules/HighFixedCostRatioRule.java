@@ -11,7 +11,8 @@ import java.util.Objects;
 /**
  * Raises {@code HIGH_FIXED_COST_RATIO}, severity medium, per currency whose fixed costs exceed
  * {@code fixedCostSharePct} of its income, and lists the fixed-cost transactions. Not raised without categorized income,
- * nor when fixed costs exceed income: {@code NEGATIVE_DISPOSABLE} covers that.
+ * nor when fixed costs exceed income: {@code NEGATIVE_DISPOSABLE} covers that. Low when income may be incomplete
+ * ({@link BudgetThresholds#unrecognizedCreditPct()}).
  */
 public final class HighFixedCostRatioRule implements AnalysisRule {
     static final String CODE = "HIGH_FIXED_COST_RATIO";
@@ -34,10 +35,12 @@ public final class HighFixedCostRatioRule implements AnalysisRule {
                             "Fixed costs take %s of income: %s of %s %s, leaving %s for all other spending."
                                     .formatted(share, period.amount(b.fixedMinor(), b.currency()),
                                             period.amount(b.incomeMinor(), b.currency()), period.unit(),
-                                            period.amount(b.disposableMinor(), b.currency())),
+                                            period.amount(b.disposableMinor(), b.currency()))
+                                    + IncomeCaveat.explanation(b, thresholds, period),
                             "Rule HIGH_FIXED_COST_RATIO: fixed costs %s of income > %s%% (%s). Threshold is provisional."
-                                    .formatted(share, num(thresholds.fixedCostSharePct()), b.currency()),
-                            FlagSeverity.MEDIUM, NegativeDisposableRule.fixedCostIds(transactions, b));
+                                    .formatted(share, num(thresholds.fixedCostSharePct()), b.currency())
+                                    + IncomeCaveat.reason(b, thresholds, FlagSeverity.MEDIUM),
+                            IncomeCaveat.severity(b, thresholds, FlagSeverity.MEDIUM), NegativeDisposableRule.fixedCostIds(transactions, b));
                 })
                 .toList();
     }
