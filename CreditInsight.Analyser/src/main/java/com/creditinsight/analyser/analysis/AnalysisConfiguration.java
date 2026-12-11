@@ -35,7 +35,7 @@ class AnalysisConfiguration {
     @Bean
     AnalysisRule spendingExceedsIncomeRule() { return new SpendingExceedsIncomeRule(); }
 
-    /** A keyword prototype until the real categorization source is integrated (CRED-34, CRED-36). */
+    /** Merchant labels from the Categorizer first, then keyword patterns. */
     @Bean
     TransactionCategorizer transactionCategorizer() { return new KeywordCategorizer(); }
 

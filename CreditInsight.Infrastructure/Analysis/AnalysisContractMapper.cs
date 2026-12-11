@@ -62,7 +62,21 @@ internal static class AnalysisContractMapper
                 flag.Explanation,
                 flag.Reason,
                 FromContract(flag.Severity),
-                flag.TransactionIds.Select(ParseTransactionId).ToList())).ToList());
+                flag.TransactionIds.Select(ParseTransactionId).ToList())).ToList())
+        {
+            CategorizationStatus = result.CategorizationStatus switch
+            {
+                Proto.CategorizationStatus.Complete => CategorizationStatus.Complete,
+                Proto.CategorizationStatus.Incomplete => CategorizationStatus.Incomplete,
+                _ => CategorizationStatus.Unknown
+            },
+            MerchantCategories = result.MerchantCategories.Select(category => new MerchantCategory(
+                ParseTransactionId(category.DescriptorId),
+                category.HasMerchantCategoryCode ? category.MerchantCategoryCode : null,
+                category.Source.ToString(),
+                category.VisaMccMatch is { } visa ? new VisaMccMatch(visa.Code, visa.Title, visa.PdfPage, visa.CatalogueEdition) : null,
+                category.MerchantLabel.ToString(), category.MerchantLabelSource.ToString(), category.Explanation)).ToList()
+        };
     }
 
     private static Guid ParseTransactionId(string transactionId) =>

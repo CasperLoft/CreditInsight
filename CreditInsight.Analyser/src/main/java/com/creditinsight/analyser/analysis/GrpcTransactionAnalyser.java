@@ -21,12 +21,15 @@ import org.springframework.stereotype.Component;
 @Component
 class GrpcTransactionAnalyser implements TransactionAnalyser {
     private final AnalysisCoordinator coordinator;
+    private final MerchantCategorizer categorizer;
 
-    GrpcTransactionAnalyser(AnalysisCoordinator coordinator) { this.coordinator = coordinator; }
+    GrpcTransactionAnalyser(AnalysisCoordinator coordinator, MerchantCategorizer categorizer) { this.coordinator = coordinator; this.categorizer = categorizer; }
 
     @Override
     public AnalysisResult analyse(AnalysisRequest request) {
         List<Transaction> transactions = request.getTransactionsList().stream().map(GrpcTransactionAnalyser::toModel).toList();
+        var categorization = categorizer.categorize(transactions, request.getSyntheticMerchantData());
+        transactions = transactions.stream().map(t -> t.withMerchantCategory(categorization.categories().get(t.transactionId()))).toList();
         var result = coordinator.analyse(request.getAnalysisId(), transactions);
         var summary = AnalysisSummary.newBuilder().setTransactionCount(result.transactionCount());
         Map<String, CurrencyBudget> budgets = result.budgets().stream()
@@ -50,7 +53,9 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
         }
         var response = AnalysisResult.newBuilder().setAnalysisId(result.analysisId())
                 .setStatus(AnalysisStatus.ANALYSIS_STATUS_COMPLETED)
-                .setSummary(summary);
+                .setSummary(summary)
+                .setCategorizationStatus(categorization.status())
+                .addAllMerchantCategories(transactions.stream().map(Transaction::merchantCategory).toList());
         for (var flag : result.flags()) {
             response.addFlags(com.creditinsight.analysis.v1.AnalysisFlag.newBuilder()
                     .setRuleId(flag.code()).setExplanation(flag.explanation()).setReason(flag.reason())
@@ -76,7 +81,8 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
                 transaction.hasTransactionDate() ? parseDate(transaction.getTransactionDate(), "transaction_date") : null,
                 transaction.hasValueDate() ? parseDate(transaction.getValueDate(), "value_date") : null,
                 transaction.hasCounterparty() ? transaction.getCounterparty() : null,
-                transaction.getRemittanceInformationList());
+                transaction.getRemittanceInformationList(),
+                transaction.hasMerchantCategoryCode() ? transaction.getMerchantCategoryCode() : null, null);
     }
 
     private static TransactionDirection toModel(com.creditinsight.analysis.v1.TransactionDirection direction) {

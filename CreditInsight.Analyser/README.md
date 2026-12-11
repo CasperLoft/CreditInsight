@@ -58,8 +58,9 @@ grpcurl -plaintext -d '{"analysis_id":"3f2b8c1e-7a4d-4e9b-9c2a-1d5e6f7a8b9c","tr
 build keeps stale generated classes.
 
 ## Local configuration
-Override any setting with an environment variable, e.g. `SPRING_GRPC_SERVER_PORT=9091`. For a local settings
-file, create `src/main/resources/application-local.properties` (gitignored) and run with
+When running the Analyser outside Aspire, override its gRPC port with an environment variable, for example
+`SPRING_GRPC_SERVER_PORT=9092`. The Categorizer uses port 9091 by default. For a local settings file,
+create `src/main/resources/application-local.properties` (gitignored) and run with
 `--spring.profiles.active=local`.
 
 Package root: `com.creditinsight.analyser`.
@@ -78,7 +79,7 @@ Currencies are never converted or combined, so there is one total per currency p
 transactions gives no totals. Codes are grouped case-insensitively and reported in upper case. A total that does not
 fit in a 64-bit integer is rejected with `INVALID_ARGUMENT` rather than wrapping.
 
-Transfers between the customer's own accounts count both in and out; nothing is excluded or categorized.
+Transfers between the customer's own accounts count both in and out; categorization does not change totals yet.
 
 ## Budget
 
@@ -107,9 +108,9 @@ data covers, not the lookback window the API asked the bank for.
 
 `analysis.model.Transaction` is the provider-neutral input to every rule: a stable `transactionId`, account ID,
 optional `entryReference`, absolute `amountMinor` in minor units, currency, `TransactionDirection` (credit or debit),
-optional booking, transaction and value dates, optional counterparty, and the description lines in their original
-order. Amounts and directions are kept separate. The Analyser does not know about provider pages or the stored raw
-data; flags point at transactions by `transactionId` alone.
+optional booking, transaction and value dates, optional counterparty, the description lines in their original
+order, an optional original MCC, and the merchant categorization result. Amounts and directions are kept separate. The
+Analyser does not know about provider pages or the stored raw data; flags point at transactions by `transactionId` alone.
 
 ## Categories
 
@@ -119,9 +120,21 @@ the category only, never on the bank text, and are deterministic: AI may help as
 flag or sets its severity.
 
 Categories come through the `categorization.TransactionCategorizer` interface, which returns one result per
-transaction in the same order (the coordinator rejects anything else). Where categories are produced is not decided
-yet (CRED-34), so the implementation is a prototype, `KeywordCategorizer`, that matches a few deterministic patterns
-in the counterparty and description:
+transaction in the same order (the coordinator rejects anything else). The implementation, `KeywordCategorizer`, first
+uses the merchant label from the Categorizer (see *Merchant categorization* below), through `MerchantLabelCategories`:
+
+| Merchant label | Debit | Credit |
+|---|---|---|
+| `GAMBLING_OPERATOR` | `GAMBLING` | `GAMBLING_WINNINGS` |
+| `DEBT_COLLECTION_AGENCY` | `DEBT_COLLECTION` | — |
+| `GROCERY_RETAILER` | `GROCERIES` | — |
+| `FOOD_SERVICE` | `RESTAURANTS_AND_TAKEAWAY` | — |
+| `MOTOR_FUEL_RETAILER`, `EV_CHARGING_PROVIDER` | `TRANSPORT_VARIABLE` | — |
+| `AIR_CARRIER`, `LODGING_PROVIDER`, `AUTO_RENTAL_PROVIDER` | `LEISURE_AND_TRAVEL` | — |
+| `UTILITY_PROVIDER` | `UTILITIES` | — |
+
+A credit from any other merchant may be a refund, so it gets no category from the label. A transaction with no label,
+an `UNKNOWN` label or a credit marked — above falls back to deterministic patterns in the counterparty and description:
 
 | Pattern | Category |
 |---|---|
@@ -138,8 +151,8 @@ in the counterparty and description:
 | Anything else | `UNKNOWN` |
 
 A payment processor such as Trustly is gambling only when the text names an operator. Names match as whole words, so a
-short brand never matches inside another word. Replace the bean in `AnalysisConfiguration` when the real source is
-integrated (CRED-36); the rules do not change.
+short brand never matches inside another word. Until the .NET pipeline extracts MCCs, real requests get no merchant
+labels, so the patterns decide every category.
 
 `UNKNOWN` means no category could be assigned with confidence. No rule treats it as any other category.
 
@@ -220,3 +233,21 @@ remittance text in the flag.
 This is a text-based review indicator, not proof of a transfer or that both accounts have the
 same owner. It may miss differently worded transfers or match descriptions that mention a transfer
 without representing one.
+
+## Merchant categorization
+
+The Analyser calls the separate Categorizer synchronously before running rules. Configure
+`CATEGORIZER_ADDRESS` (default `localhost:9091`) and `CATEGORIZER_TIMEOUT` (default `PT5S`);
+Aspire supplies the endpoint. Transaction IDs must be unique within an analysis and are used as
+descriptor IDs. Results are joined by ID and exposed with the original MCC, Visa evidence,
+merchant label and its source and explanation. Missing, duplicate, unexpected, or inconsistent
+results and service failures produce unknown results and an unknown batch status. An older
+Categorizer response without `incomplete` also has unknown status. Existing totals and rules are unchanged.
+
+AI is disabled by default at this boundary. Only explicitly synthetic test inputs may opt in: both
+`CATEGORIZER_SYNTHETIC_AI_ENABLED=true` on the Analyser and `synthetic_merchant_data=true` on the
+analysis request are required. The opt-in is an assertion by the caller, not a detector; never enable
+it for real customer data. Only the counterparty is used as merchant text. An omitted MCC may be
+eligible for AI; a supplied MCC, including blank, invalid, unlisted, or unmapped values, never is.
+The normalized bank-data pipeline does not currently extract or persist MCCs, so production-shaped
+requests cannot yet supply them through .NET. Self-reported AI confidence is uncalibrated.

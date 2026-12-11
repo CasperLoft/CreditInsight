@@ -11,9 +11,9 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Prototype categorizer that matches a few deterministic patterns in the counterparty and description, so the rules
- * can be exercised end to end until the real categorization source is integrated (CRED-34, CRED-36). Everything it
- * does not recognize is {@code UNKNOWN}; it never guesses.
+ * Deterministic categorizer. A transaction with a known merchant label from the Categorizer gets the label's category
+ * ({@link MerchantLabelCategories}); the rest are matched against a few patterns in the counterparty and description.
+ * Everything it does not recognize is {@code UNKNOWN}; it never guesses.
  *
  * <ul>
  *   <li>Gambling operators licensed in Denmark, by brand or company name: debits are {@code GAMBLING}, credits
@@ -91,6 +91,10 @@ public final class KeywordCategorizer implements TransactionCategorizer {
     }
 
     private static Category categoryOf(Transaction transaction) {
+        return MerchantLabelCategories.categoryOf(transaction).orElseGet(() -> keywordCategoryOf(transaction));
+    }
+
+    private static Category keywordCategoryOf(Transaction transaction) {
         String text = (transaction.counterparty() == null ? "" : transaction.counterparty()) + "\n"
                 + String.join("\n", transaction.remittanceInformation());
         String description = String.join("\n", transaction.remittanceInformation());

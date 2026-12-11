@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.creditinsight.analyser.analysis.model.Category;
 import com.creditinsight.analyser.analysis.model.Transaction;
 import com.creditinsight.analyser.analysis.model.TransactionDirection;
+import com.creditinsight.categorization.v1.CategorySource;
+import com.creditinsight.categorization.v1.MerchantCategory;
+import com.creditinsight.categorization.v1.MerchantLabel;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -99,5 +102,67 @@ class KeywordCategorizerTest {
                                      int day) {
         return new Transaction(id, account, null, amountMinor, "DKK", direction, LocalDate.of(2026, 10, 1).plusDays(day),
                 null, null, null, List.of("Overførsel"));
+    }
+
+    @ParameterizedTest(name = "{0} {1} -> {2}")
+    @CsvSource(delimiter = '|', textBlock = """
+            DEBIT  | MERCHANT_LABEL_GROCERY_RETAILER        | GROCERIES
+            DEBIT  | MERCHANT_LABEL_FOOD_SERVICE            | RESTAURANTS_AND_TAKEAWAY
+            DEBIT  | MERCHANT_LABEL_MOTOR_FUEL_RETAILER     | TRANSPORT_VARIABLE
+            DEBIT  | MERCHANT_LABEL_EV_CHARGING_PROVIDER    | TRANSPORT_VARIABLE
+            DEBIT  | MERCHANT_LABEL_GAMBLING_OPERATOR       | GAMBLING
+            CREDIT | MERCHANT_LABEL_GAMBLING_OPERATOR       | GAMBLING_WINNINGS
+            DEBIT  | MERCHANT_LABEL_DEBT_COLLECTION_AGENCY  | DEBT_COLLECTION
+            DEBIT  | MERCHANT_LABEL_AIR_CARRIER             | LEISURE_AND_TRAVEL
+            DEBIT  | MERCHANT_LABEL_LODGING_PROVIDER        | LEISURE_AND_TRAVEL
+            DEBIT  | MERCHANT_LABEL_AUTO_RENTAL_PROVIDER    | LEISURE_AND_TRAVEL
+            DEBIT  | MERCHANT_LABEL_UTILITY_PROVIDER        | UTILITIES
+            CREDIT | MERCHANT_LABEL_GROCERY_RETAILER        | UNKNOWN
+            CREDIT | MERCHANT_LABEL_DEBT_COLLECTION_AGENCY  | UNKNOWN
+            DEBIT  | MERCHANT_LABEL_UNKNOWN                 | UNKNOWN
+            """)
+    void categorizesFromTheMerchantLabel(TransactionDirection direction, MerchantLabel label, Category expected) {
+        assertThat(categorizer.categorize(List.of(labelled("tx-1", direction, label, "SYNTHETIC MERCHANT"))))
+                .singleElement().satisfies(result -> assertThat(result.category()).isEqualTo(expected));
+    }
+
+    @Test
+    void fallsBackToKeywordsWhenTheLabelIsUnknown() {
+        var rent = labelled("rent", TransactionDirection.DEBIT, MerchantLabel.MERCHANT_LABEL_UNKNOWN,
+                "BS HUSLEJE ØSTBO BOLIGFORENING");
+
+        assertThat(categorizer.categorize(List.of(rent))).extracting(r -> r.category())
+                .containsExactly(Category.HOUSING_RENT);
+    }
+
+    @Test
+    void theMerchantLabelTakesPrecedenceOverKeywords() {
+        // The text would match the BS utility pattern, but the MCC says grocery retailer.
+        var shop = labelled("shop", TransactionDirection.DEBIT, MerchantLabel.MERCHANT_LABEL_GROCERY_RETAILER,
+                "BS NORLYS EL");
+
+        assertThat(categorizer.categorize(List.of(shop))).extracting(r -> r.category())
+                .containsExactly(Category.GROCERIES);
+    }
+
+    @Test
+    void neverPairsTransactionsCategorizedByTheirMerchantLabel() {
+        var stake = labelled("stake", TransactionDirection.DEBIT, MerchantLabel.MERCHANT_LABEL_GAMBLING_OPERATOR,
+                "SYNTHETIC MERCHANT");
+        var in = dated("in", "savings", TransactionDirection.CREDIT, 100, 0);
+
+        assertThat(categorizer.categorize(List.of(stake, in))).extracting(r -> r.category())
+                .containsExactly(Category.GAMBLING, Category.UNKNOWN);
+    }
+
+    private static Transaction labelled(String id, TransactionDirection direction, MerchantLabel label,
+                                        String description) {
+        var merchantCategory = MerchantCategory.newBuilder().setDescriptorId(id)
+                .setSource(CategorySource.CATEGORY_SOURCE_MCC).setMerchantLabel(label)
+                .setMerchantLabelSource(label == MerchantLabel.MERCHANT_LABEL_UNKNOWN
+                        ? CategorySource.CATEGORY_SOURCE_UNKNOWN : CategorySource.CATEGORY_SOURCE_MCC)
+                .build();
+        return new Transaction(id, "salary", null, 100, "DKK", direction, LocalDate.of(2026, 10, 1), null, null,
+                null, List.of(description), null, merchantCategory);
     }
 }
