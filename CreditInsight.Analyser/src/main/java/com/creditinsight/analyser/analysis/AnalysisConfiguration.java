@@ -4,9 +4,11 @@ import com.creditinsight.analyser.analysis.categorization.TransactionCategorizer
 import com.creditinsight.analyser.analysis.categorization.KeywordCategorizer;
 import com.creditinsight.analyser.analysis.rules.AnalysisRule;
 import com.creditinsight.analyser.analysis.rules.BudgetThresholds;
+import com.creditinsight.analyser.analysis.rules.CashWithdrawalThresholds;
 import com.creditinsight.analyser.analysis.rules.DebtCollectionRule;
 import com.creditinsight.analyser.analysis.rules.GamblingRule;
 import com.creditinsight.analyser.analysis.rules.GamblingThresholds;
+import com.creditinsight.analyser.analysis.rules.HighCashWithdrawalRule;
 import com.creditinsight.analyser.analysis.rules.HighFixedCostRatioRule;
 import com.creditinsight.analyser.analysis.rules.NegativeDisposableRule;
 import com.creditinsight.analyser.analysis.rules.PossibleAccountTransferRule;
@@ -34,6 +36,9 @@ class AnalysisConfiguration {
 
     @Bean
     AnalysisRule spendingExceedsIncomeRule() { return new SpendingExceedsIncomeRule(); }
+
+    @Bean
+    AnalysisRule highCashWithdrawalRule() { return new HighCashWithdrawalRule(CashWithdrawalThresholds.PROVISIONAL); }
 
     /** Merchant labels from the Categorizer first, then keyword patterns. */
     @Bean

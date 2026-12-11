@@ -45,6 +45,8 @@ enum MerchantLabel {
   MERCHANT_LABEL_AUTO_RENTAL_PROVIDER = 9;
   MERCHANT_LABEL_EV_CHARGING_PROVIDER = 10;
   MERCHANT_LABEL_UTILITY_PROVIDER = 11;
+  // ATMs and bank counters paying out cash (Visa MCC 6010 and 6011).
+  MERCHANT_LABEL_CASH_DISBURSEMENT = 12;
 }
 
 message VisaMccMatch {

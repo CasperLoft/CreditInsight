@@ -14,7 +14,7 @@ The service joins [the Visa catalogue](src/main/resources/visa-mcc-catalog.json)
 2. Return the reviewed merchant label with `merchant_label_source` set to `MCC`. Where the mapping has no label, return `MERCHANT_LABEL_UNKNOWN` and label source `UNKNOWN`. For example, `6012` has an exact Visa entry and an unknown merchant label.
 3. Use the same merchant labels for the AI fallback on eligible descriptors whose caller omitted the MCC. The fallback records AI as the label source. [CRED-38](https://keyhole.atlassian.net/browse/CRED-38)
 
-The reviewed set covers grocery retailers, food service, motor fuel, EV charging, utilities, gambling operators, debt collection agencies, airlines, lodging and auto rentals. It lists exact codes, including the individual airline, lodging and rental merchants in the three Visa travel tables.
+The reviewed set covers grocery retailers, food service, motor fuel, EV charging, utilities, gambling operators, debt collection agencies, cash disbursements (ATMs and bank counters, `6010` and `6011`), airlines, lodging and auto rentals. It lists exact codes, including the individual airline, lodging and rental merchants in the three Visa travel tables.
 
 The Analyser integration will resolve the merchant label and transaction context into a final category before rules run. For example, `7995` yields `GAMBLING_OPERATOR`. The Analyser decides whether the transaction represents a stake, winnings or unresolved activity. [CreditInsight taxonomy v2](https://keyhole.atlassian.net/wiki/spaces/Trainees/pages/1102643209) · [CRED-36](https://keyhole.atlassian.net/browse/CRED-36)
 

@@ -132,6 +132,7 @@ uses the merchant label from the Categorizer (see *Merchant categorization* belo
 | `MOTOR_FUEL_RETAILER`, `EV_CHARGING_PROVIDER` | `TRANSPORT_VARIABLE` | — |
 | `AIR_CARRIER`, `LODGING_PROVIDER`, `AUTO_RENTAL_PROVIDER` | `LEISURE_AND_TRAVEL` | — |
 | `UTILITY_PROVIDER` | `UTILITIES` | — |
+| `CASH_DISBURSEMENT` | `CASH_WITHDRAWAL` | — |
 
 A credit from any other merchant may be a refund, so it gets no category from the label. A transaction with no label,
 an `UNKNOWN` label or a credit marked — above falls back to deterministic patterns in the description. No pattern
@@ -151,9 +152,9 @@ Categorizer, which does not do it yet.
 | Anything else | `UNKNOWN` |
 
 Words match as whole words, so a short word never matches inside another. Bank MCCs come mostly on card payments, so
-transfers, Betalingsservice debits and income get their category from the patterns, and gambling and debt collection
-are only recognized through an MCC (7800–7802 and 7995, 7322). Until the Categorizer recognizes merchants by name,
-gambling payouts, gambling paid through Betalingsservice and debt collection paid by transfer or Betalingsservice stay
+transfers, Betalingsservice debits and income get their category from the patterns, and gambling, debt collection
+and cash withdrawals are only recognized through an MCC (7800–7802 and 7995, 7322, 6010 and 6011). Until the
+Categorizer recognizes merchants by name, gambling payouts, gambling paid through Betalingsservice and debt collection paid by transfer or Betalingsservice stay
 `UNKNOWN`.
 
 `UNKNOWN` means no category could be assigned with confidence. No rule treats it as any other category.
@@ -171,12 +172,18 @@ own: flags support the employee who assesses the guarantee.
 | `NEGATIVE_DISPOSABLE` | Fixed costs exceed income, per currency | High | All fixed-cost debits in the currency |
 | `HIGH_FIXED_COST_RATIO` | Fixed costs exceed 50% of income (provisional), and do not exceed income | Medium | All fixed-cost debits in the currency |
 | `SPENDING_EXCEEDS_INCOME` | Income − fixed costs − variable spending is negative, and fixed costs do not exceed income | Medium | None: a summary flag |
+| `HIGH_CASH_WITHDRAWAL` | `CASH_WITHDRAWAL` debits exceed 15% of spending (fixed costs plus variable spending), per currency (provisional) | Low | The cash withdrawals in the currency |
 | `POSSIBLE_ACCOUNT_TRANSFER` | The description contains `overførsel, konto nr` (see below) | Medium | The matching transaction, one flag each |
 
 `DEBT_COLLECTION` raises one flag per analysis. Its explanation gives the number of transactions and their total per
 currency, for example *2 transactions with debt collection (inkasso or Gældsstyrelsen) in the period, totalling
 1750.50 DKK.* It has no thresholds. Credits categorized `DEBT_COLLECTION` count too: any contact with debt collection
 is worth reviewing.
+
+`HIGH_CASH_WITHDRAWAL` takes its threshold from Danish payment habits, not from the test personas
+(`CashWithdrawalThresholds.PROVISIONAL`). Danmarks Nationalbank put cash at about 7% of the value of payments in
+physical trade in 2025. Rent, bills and online shopping are paid digitally, so a typical applicant's cash share of all
+spending is lower still; 15% is about twice the national share. Exactly 15% raises nothing.
 
 ### Gambling
 

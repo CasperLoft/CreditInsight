@@ -80,3 +80,20 @@ replaces the classes underneath the live process; lazily loaded classes then mix
   `INVALID_ARGUMENT`. Running the budget first threw `ArithmeticException`, which gRPC reported as `UNKNOWN`.
 - **Building .NET while the AppHost runs.** The running API locks its DLLs. `dotnet test --artifacts-path <scratch dir>`
   builds into a separate folder and avoids the lock.
+
+## Cash withdrawals (2026-12-11)
+
+- **MCC only.** ATM and counter withdrawals are card transactions, so the bank gives them an MCC (6011, 6010). The
+  Categorizer labels both `CASH_DISBURSEMENT`; the Analyser maps a debit with that label to `CASH_WITHDRAWAL`. No
+  description pattern: "KONTANTHÆVNING" varies by bank, and the MCC is already there. A `CASH_DISBURSEMENT` credit
+  (a cash deposit) gets no category from the label.
+- **Threshold from Danish data, not the personas.** Calibrating on personas the generator gave cash on purpose would
+  just encode the generator. Danmarks Nationalbank: cash was 9% of payments and 7% of payment value in physical trade
+  in 2025 (11% of payments in 2023, 23% in 2017); in 2023 it was below 8% of the value of payments in physical trade
+  and between private persons. An applicant's spending also holds rent and bills, so the typical cash share of all
+  spending is well below 7%. `CashSharePct` is 15%, about twice the national share. Mikkel withdraws about 7% of his
+  debits in cash and does not raise it: by Danish standards that is not unusual.
+- **Denominator.** Fixed costs plus variable spending from `Budgets`, so own-account transfers, refunds and winnings do
+  not dilute the share. `UNKNOWN` debits do count, which makes the share conservative while categorization is thin.
+- Sources: https://www.nationalbanken.dk/da/viden-og-nyheder/presse/arkiv/2026/danskerne-betaler-mere-digitalt-det-goer-offline-betalinger-endnu-vigtigere-som-beredskab-26-06-2026,
+  https://www.nationalbanken.dk/media/zrqlxh3q/analysis-danish-households-opt-out-of-cash-payments.pdf

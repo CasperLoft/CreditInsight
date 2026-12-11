@@ -46,7 +46,7 @@ public final class HighFixedCostRatioRule implements AnalysisRule {
         return 100.0 * part / whole;
     }
 
-    private static String num(double value) {
+    static String num(double value) {
         return value == Math.rint(value) ? Long.toString((long) value) : String.format(Locale.ROOT, "%.1f", value);
     }
 }

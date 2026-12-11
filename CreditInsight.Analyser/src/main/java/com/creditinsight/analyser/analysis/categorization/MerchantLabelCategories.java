@@ -33,6 +33,7 @@ final class MerchantLabelCategories {
             case MERCHANT_LABEL_AIR_CARRIER, MERCHANT_LABEL_LODGING_PROVIDER, MERCHANT_LABEL_AUTO_RENTAL_PROVIDER ->
                     Category.LEISURE_AND_TRAVEL;
             case MERCHANT_LABEL_UTILITY_PROVIDER -> Category.UTILITIES;
+            case MERCHANT_LABEL_CASH_DISBURSEMENT -> Category.CASH_WITHDRAWAL;
             default -> null;
         });
     }
