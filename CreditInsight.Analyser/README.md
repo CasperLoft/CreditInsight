@@ -80,7 +80,7 @@ Currencies are never converted or combined, so there is one total per currency p
 transactions gives no totals. Codes are grouped case-insensitively and reported in upper case. A total that does not
 fit in a 64-bit integer is rejected with `INVALID_ARGUMENT` rather than wrapping.
 
-Transfers between the customer's own accounts count both in and out; nothing is excluded or categorized.
+Transfers between the customer's own accounts count both in and out; categorization does not change totals yet.
 
 ## Period
 
@@ -93,8 +93,8 @@ data covers, not the lookback window the API asked the bank for.
 
 `analysis.model.Transaction` is the provider-neutral input to every rule: a stable `transactionId`, account ID,
 optional `entryReference`, absolute `amountMinor` in minor units, currency, `TransactionDirection` (credit or debit),
-optional booking, transaction and value dates, optional counterparty, and the description lines in their original
-order. Amounts and directions are kept separate, and nothing is categorized. The Analyser does not know about
+optional booking, transaction and value dates, optional counterparty, the description lines in their original
+order, an optional original MCC, and the merchant categorization result. Amounts and directions are kept separate. The Analyser does not know about
 provider pages or the stored raw data; flags point at transactions by `transactionId` alone.
 
 ## Possible account transfer rule
@@ -107,3 +107,21 @@ remittance text in the flag.
 This is a text-based review indicator, not proof of a transfer or that both accounts have the
 same owner. It may miss differently worded transfers or match descriptions that mention a transfer
 without representing one.
+
+## Merchant categorization
+
+The Analyser calls the separate Categorizer synchronously before running rules. Configure
+`CATEGORIZER_ADDRESS` (default `localhost:9091`) and `CATEGORIZER_TIMEOUT` (default `PT5S`);
+Aspire supplies the endpoint. Transaction IDs must be unique within an analysis and are used as
+descriptor IDs. Results are joined by ID and exposed with the original MCC, Visa evidence,
+merchant label and its source and explanation. Missing, duplicate, unexpected, or inconsistent
+results and service failures produce unknown results and an unknown batch status. An older
+Categorizer response without `incomplete` also has unknown status. Existing totals and rules are unchanged.
+
+AI is disabled by default at this boundary. Only explicitly synthetic test inputs may opt in: both
+`CATEGORIZER_SYNTHETIC_AI_ENABLED=true` on the Analyser and `synthetic_merchant_data=true` on the
+analysis request are required. The opt-in is an assertion by the caller, not a detector; never enable
+it for real customer data. Only the counterparty is used as merchant text. An omitted MCC may be
+eligible for AI; a supplied MCC, including blank, invalid, unlisted, or unmapped values, never is.
+The normalized bank-data pipeline does not currently extract or persist MCCs, so production-shaped
+requests cannot yet supply them through .NET. Self-reported AI confidence is uncalibrated.

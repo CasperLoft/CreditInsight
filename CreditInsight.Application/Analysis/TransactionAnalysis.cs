@@ -4,7 +4,20 @@ public sealed record TransactionAnalysisResult(
     Guid AnalysisId,
     AnalysisStatus Status,
     AnalysisSummary Summary,
-    IReadOnlyList<AnalysisFlag> Flags);
+    IReadOnlyList<AnalysisFlag> Flags)
+{
+    // Defaults preserve compatibility with results stored before categorization existed.
+    public CategorizationStatus CategorizationStatus { get; init; } = CategorizationStatus.Unknown;
+    public IReadOnlyList<MerchantCategory> MerchantCategories { get; init; } = [];
+}
+
+public enum CategorizationStatus { Unknown, Complete, Incomplete }
+
+public sealed record MerchantCategory(
+    Guid TransactionId, string? MerchantCategoryCode, string Source, VisaMccMatch? VisaMatch,
+    string MerchantLabel, string MerchantLabelSource, string Explanation);
+
+public sealed record VisaMccMatch(string Code, string Title, uint PdfPage, string CatalogueEdition);
 
 public enum AnalysisStatus
 {

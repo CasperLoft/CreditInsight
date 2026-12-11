@@ -10,6 +10,8 @@ syntax = "proto3";
 
 package creditinsight.analysis.v1;
 
+import "creditinsight/categorization/v1/categorization.proto";
+
 option csharp_namespace = "CreditInsight.Analysis.V1";
 option java_package = "com.creditinsight.analysis.v1";
 option java_multiple_files = true;
@@ -28,6 +30,8 @@ message AnalysisRequest {
   reserved 2, 3, 4;
   reserved "provider_name", "provider_session_json", "provider_response_pages";
   repeated Transaction transactions = 5;
+  // Explicit opt-in for synthetic data only. The server must also enable synthetic AI.
+  bool synthetic_merchant_data = 6;
 }
 
 // One bank transaction, normalized and provider-neutral.
@@ -50,6 +54,8 @@ message Transaction {
   repeated string remittance_information = 10;
   // The bank's own reference, when it supplies one.
   optional string entry_reference = 11;
+  // Original MCC, including presence and supplied invalid values.
+  optional string merchant_category_code = 12;
 }
 
 enum TransactionDirection {
@@ -65,6 +71,15 @@ message AnalysisResult {
   AnalysisStatus status = 2;
   AnalysisSummary summary = 3;
   repeated AnalysisFlag flags = 4;
+  // Results use transaction IDs as descriptor IDs. Missing/unknown status is never complete.
+  repeated creditinsight.categorization.v1.MerchantCategory merchant_categories = 5;
+  CategorizationStatus categorization_status = 6;
+}
+
+enum CategorizationStatus {
+  CATEGORIZATION_STATUS_UNSPECIFIED = 0;
+  CATEGORIZATION_STATUS_COMPLETE = 1;
+  CATEGORIZATION_STATUS_INCOMPLETE = 2;
 }
 
 enum AnalysisStatus {
