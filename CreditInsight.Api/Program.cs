@@ -134,6 +134,31 @@ if (app.Environment.IsDevelopment())
         .Produces<IReadOnlyList<Transaction>>()
         .Produces(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status500InternalServerError);
+
+    app.MapDelete("/api/analyses/{analysisId:guid}", async (
+        Guid analysisId, IAnalysisInputRepository repository, ILogger<Program> logger,
+        CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            return await repository.DeleteAsync(analysisId, cancellationToken) ? Results.NoContent() : Results.NotFound();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Could not delete analysis {AnalysisId}.", analysisId);
+            return Results.Problem("The analysis could not be fully deleted.", statusCode: StatusCodes.Status500InternalServerError);
+        }
+    })
+        .WithName("DeleteAnalysis")
+        .WithSummary("Deletes an analysis with its result, transactions and raw provider data.")
+        .WithDescription("Removes the database rows and the raw data blob. Returns 404 for an unknown analysis. Local development only.")
+        .Produces(StatusCodes.Status204NoContent)
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status500InternalServerError);
 }
 
 app.UseHttpsRedirection();

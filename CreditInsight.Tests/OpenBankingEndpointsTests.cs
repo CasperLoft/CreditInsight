@@ -279,6 +279,13 @@ public sealed class OpenBankingEndpointsTests
             ReadFailure is not null
                 ? Task.FromException<AnalysisInput?>(ReadFailure)
                 : Task.FromResult(_analysisInputs.GetValueOrDefault(analysisId));
+
+        public Exception? DeleteFailure { get; set; }
+
+        public Task<bool> DeleteAsync(Guid analysisId, CancellationToken cancellationToken = default) =>
+            DeleteFailure is not null
+                ? Task.FromException<bool>(DeleteFailure)
+                : Task.FromResult(_analysisInputs.Remove(analysisId));
     }
 
     public sealed class InMemoryAnalysisResultRepository(List<string> callOrder) : IAnalysisResultRepository

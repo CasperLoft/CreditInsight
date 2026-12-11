@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
+using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
+using CreditInsight.Application.OpenBanking;
 using CreditInsight.Application.Transactions;
 using Microsoft.AspNetCore.Hosting;
 using static CreditInsight.Tests.OpenBankingEndpointsTests;
@@ -105,6 +107,46 @@ public sealed class AnalysisBrowsingEndpointsTests
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Contains("The transactions could not be read", body);
         Assert.DoesNotContain("secret-content", body);
+    }
+
+    [Fact]
+    public async Task Delete_RemovesTheAnalysisAndReturnsNoContent()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        var analysisId = Guid.NewGuid();
+        await factory.AnalysisInputs.StoreAsync(new AnalysisInput(analysisId, "provider", "session", "{}", DateTimeOffset.UtcNow, []));
+        using var client = factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/analyses/{analysisId}")).StatusCode);
+        Assert.Null(await factory.AnalysisInputs.GetAsync(analysisId));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/analyses/{analysisId}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_Failure_ReturnsGenericProblem()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        factory.AnalysisInputs.DeleteFailure = new AnalysisInputPersistenceException("storage secret-content", new Exception());
+        using var client = factory.CreateClient();
+
+        var response = await client.DeleteAsync($"/api/analyses/{Guid.NewGuid()}");
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Contains("The analysis could not be fully deleted", body);
+        Assert.DoesNotContain("secret-content", body);
+    }
+
+    [Fact]
+    public async Task OutsideDevelopment_DeleteIsNotMapped()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        var analysisId = Guid.NewGuid();
+        await factory.AnalysisInputs.StoreAsync(new AnalysisInput(analysisId, "provider", "session", "{}", DateTimeOffset.UtcNow, []));
+        using var client = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Production")).CreateClient();
+
+        Assert.NotEqual(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/analyses/{analysisId}")).StatusCode);
+        Assert.NotNull(await factory.AnalysisInputs.GetAsync(analysisId));
     }
 
     [Theory]
