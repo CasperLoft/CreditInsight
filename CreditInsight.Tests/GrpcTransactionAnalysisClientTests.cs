@@ -5,7 +5,7 @@ using CreditInsight.Infrastructure.Analysis;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
 using Proto = CreditInsight.Analysis.V1;
-using CategoryProto = CreditInsight.Categorization.V1;
+using CounterpartiesProto = CreditInsight.Counterparties.V1;
 
 namespace CreditInsight.Tests;
 
@@ -98,7 +98,9 @@ public sealed class GrpcTransactionAnalysisClientTests
                 {
                     new Proto.CurrencyTotal
                     {
-                        Currency = "DKK", TotalInMinor = 500, TotalOutMinor = 1_250_050, DiscretionaryMinor = -1_249_550
+                        Currency = "DKK", TotalInMinor = 500, TotalOutMinor = 1_250_050, DiscretionaryMinor = -1_249_550,
+                        IncomeMinor = 500, FixedCostsMinor = 1_000_000, VariableSpendingMinor = 250_050,
+                        DisposableMinor = -999_500, RemainingMinor = -1_249_550
                     }
                 },
                 PeriodStart = "2026-09-01",
@@ -122,7 +124,10 @@ public sealed class GrpcTransactionAnalysisClientTests
         Assert.Equal(AnalysisId, result.AnalysisId);
         Assert.Equal(AnalysisStatus.Completed, result.Status);
         Assert.Equal(2, result.Summary.TransactionCount);
-        Assert.Equal(new CurrencyTotal("DKK", 500, 1_250_050, -1_249_550), Assert.Single(result.Summary.CurrencyTotals));
+        Assert.Equal(
+            new CurrencyTotal(
+                "DKK", 500, 1_250_050, -1_249_550, new CurrencyBudget(500, 1_000_000, 250_050, -999_500, -1_249_550)),
+            Assert.Single(result.Summary.CurrencyTotals));
         Assert.Equal(new AnalysisPeriod(new DateOnly(2026, 9, 1), new DateOnly(2026, 11, 30)), result.Summary.Period);
         var flag = Assert.Single(result.Flags);
         Assert.Equal("TEST_RULE", flag.RuleId);
@@ -141,14 +146,14 @@ public sealed class GrpcTransactionAnalysisClientTests
             CategorizationStatus = Proto.CategorizationStatus.Incomplete,
             MerchantCategories =
             {
-                new CategoryProto.MerchantCategory
+                new CounterpartiesProto.MerchantCategory
                 {
                     DescriptorId = FlaggedTransactionId.ToString(), MerchantCategoryCode = "7995",
-                    Source = CategoryProto.CategorySource.Mcc,
-                    MerchantLabel = CategoryProto.MerchantLabel.GamblingOperator,
-                    MerchantLabelSource = CategoryProto.CategorySource.Mcc,
+                    Source = CounterpartiesProto.CategorySource.Mcc,
+                    MerchantLabel = CounterpartiesProto.MerchantLabel.GamblingOperator,
+                    MerchantLabelSource = CounterpartiesProto.CategorySource.Mcc,
                     Explanation = "evidence",
-                    VisaMccMatch = new CategoryProto.VisaMccMatch { Code = "7995", Title = "Gambling", PdfPage = 10, CatalogueEdition = "2026" }
+                    VisaMccMatch = new CounterpartiesProto.VisaMccMatch { Code = "7995", Title = "Gambling", PdfPage = 10, CatalogueEdition = "2026" }
                 }
             }
         }));

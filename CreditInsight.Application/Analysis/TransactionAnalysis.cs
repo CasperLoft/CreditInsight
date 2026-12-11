@@ -43,10 +43,34 @@ public sealed record AnalysisPeriod(DateOnly Start, DateOnly End);
 /// <summary>Money in and out in one currency, in minor units of <paramref name="Currency"/>.</summary>
 /// <param name="TotalInMinor">Sum of incoming amounts.</param>
 /// <param name="TotalOutMinor">Sum of outgoing amounts as a positive number.</param>
-/// <param name="DiscretionaryMinor">What is left to spend, <c>TotalInMinor - TotalOutMinor</c>, as calculated by
-/// the Analyser. Negative when more went out than came in. Fixed expenses are not yet categorized, so for now this is
-/// the net cash flow.</param>
-public sealed record CurrencyTotal(string Currency, long TotalInMinor, long TotalOutMinor, long DiscretionaryMinor);
+/// <param name="DiscretionaryMinor">Net cash flow, <c>TotalInMinor - TotalOutMinor</c>, as calculated by the
+/// Analyser. Negative when more went out than came in. Counts every transaction, including transfers between the
+/// applicant's own accounts; <paramref name="Budget"/> holds the categorized figures.</param>
+/// <param name="Budget">The budget from the transaction categories, or null in results stored before the Analyser
+/// returned one.</param>
+public sealed record CurrencyTotal(
+    string Currency,
+    long TotalInMinor,
+    long TotalOutMinor,
+    long DiscretionaryMinor,
+    CurrencyBudget? Budget = null);
+
+/// <summary>
+/// The budget in one currency over the analysed period, from the transaction categories, in minor units of the
+/// currency. Transfers between the applicant's own accounts, refunds and gambling winnings count nowhere.
+/// </summary>
+/// <param name="IncomeMinor">Credits in an income category.</param>
+/// <param name="FixedCostsMinor">Debits in a fixed-cost category, such as rent, utilities and insurance.</param>
+/// <param name="VariableSpendingMinor">All other debits counted as spending, including uncategorized ones.</param>
+/// <param name="DisposableMinor"><c>IncomeMinor - FixedCostsMinor</c>.</param>
+/// <param name="RemainingMinor"><c>IncomeMinor - FixedCostsMinor - VariableSpendingMinor</c>: what is left after
+/// all spending.</param>
+public sealed record CurrencyBudget(
+    long IncomeMinor,
+    long FixedCostsMinor,
+    long VariableSpendingMinor,
+    long DisposableMinor,
+    long RemainingMinor);
 
 /// <summary>A finding raised by a rule, with the transactions that caused it.</summary>
 /// <param name="TransactionIds">IDs of the stored transactions that caused the flag

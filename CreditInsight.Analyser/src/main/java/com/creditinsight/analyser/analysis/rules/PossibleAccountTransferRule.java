@@ -1,7 +1,8 @@
 package com.creditinsight.analyser.analysis.rules;
 
 import com.creditinsight.analyser.analysis.model.AnalysisFlag;
-import com.creditinsight.analyser.analysis.model.Transaction;
+import com.creditinsight.analyser.analysis.model.CategorizedTransaction;
+import com.creditinsight.analyser.analysis.model.FlagSeverity;
 import java.util.List;
 import java.util.Locale;
 
@@ -11,22 +12,22 @@ public final class PossibleAccountTransferRule implements AnalysisRule {
     private static final String CODE = "POSSIBLE_ACCOUNT_TRANSFER";
 
     @Override
-    public List<AnalysisFlag> evaluate(List<Transaction> transactions) {
+    public List<AnalysisFlag> evaluate(List<CategorizedTransaction> transactions) {
         return transactions.stream()
                 .filter(this::matches)
                 .map(this::createFlag)
                 .toList();
     }
 
-    private boolean matches(Transaction transaction) {
-        return transaction.remittanceInformation().stream()
+    private boolean matches(CategorizedTransaction transaction) {
+        return transaction.transaction().remittanceInformation().stream()
                 .anyMatch(text -> text.toLowerCase(Locale.ROOT).contains(INDICATOR));
     }
 
-    private AnalysisFlag createFlag(Transaction transaction) {
+    private AnalysisFlag createFlag(CategorizedTransaction transaction) {
         return new AnalysisFlag(CODE,
                 "The transaction description indicates a possible account transfer; review it.",
                 "Remittance information contains 'overførsel, konto nr' (case-insensitive).",
-                transaction.transactionId());
+                FlagSeverity.MEDIUM, List.of(transaction.transactionId()));
     }
 }

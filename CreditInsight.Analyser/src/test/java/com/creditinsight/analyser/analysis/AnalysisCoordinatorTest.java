@@ -3,18 +3,24 @@ package com.creditinsight.analyser.analysis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.creditinsight.analyser.analysis.categorization.TransactionCategorizer;
+import com.creditinsight.analyser.analysis.categorization.KeywordCategorizer;
 import com.creditinsight.analyser.analysis.model.AnalysisPeriod;
 import com.creditinsight.analyser.analysis.model.AnalysisResult;
+import com.creditinsight.analyser.analysis.model.CategorizedTransaction;
+import com.creditinsight.analyser.analysis.model.Category;
 import com.creditinsight.analyser.analysis.model.CurrencyTotal;
 import com.creditinsight.analyser.analysis.model.Transaction;
 import com.creditinsight.analyser.analysis.model.TransactionDirection;
+import com.creditinsight.analyser.analysis.rules.DebtCollectionRule;
 import com.creditinsight.analyser.analysis.rules.PossibleAccountTransferRule;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class AnalysisCoordinatorTest {
-    private final AnalysisCoordinator coordinator = new AnalysisCoordinator(List.of(new PossibleAccountTransferRule()));
+    private final AnalysisCoordinator coordinator = new AnalysisCoordinator(new KeywordCategorizer(),
+            List.of(new PossibleAccountTransferRule(), new DebtCollectionRule()));
 
     @Test
     void returnsFlagsThatReferenceTransactionIds() {
@@ -26,8 +32,31 @@ class AnalysisCoordinatorTest {
         assertThat(result.transactionCount()).isEqualTo(2);
         assertThat(result.flags()).hasSize(1);
         assertThat(result.flags().get(0).code()).isEqualTo("POSSIBLE_ACCOUNT_TRANSFER");
-        assertThat(result.flags().get(0).transactionId()).isEqualTo("tx-1");
+        assertThat(result.flags().get(0).transactionIds()).containsExactly("tx-1");
         assertThat(result.currencyTotals()).containsExactly(new CurrencyTotal("DKK", 0, 200, -200));
+    }
+
+    @Test
+    void runsRulesOverTheCategoriesTheCategorizerAssigns() {
+        TransactionCategorizer categorizer = txs -> txs.stream().map(t -> new CategorizedTransaction(t,
+                t.transactionId().equals("tx-2") ? Category.DEBT_COLLECTION : Category.GROCERIES)).toList();
+        var categorizing = new AnalysisCoordinator(categorizer, List.of(new DebtCollectionRule()));
+
+        AnalysisResult result = categorizing.analyse("analysis-5", List.of(
+                transaction("tx-1", List.of()), transaction("tx-2", List.of())));
+
+        assertThat(result.flags()).singleElement().satisfies(flag -> {
+            assertThat(flag.code()).isEqualTo("DEBT_COLLECTION");
+            assertThat(flag.transactionIds()).containsExactly("tx-2");
+        });
+    }
+
+    @Test
+    void rejectsACategorizerThatDropsTransactions() {
+        var broken = new AnalysisCoordinator(txs -> List.of(), List.of(new DebtCollectionRule()));
+
+        assertThatThrownBy(() -> broken.analyse("analysis-6", List.of(transaction("tx-1", List.of()))))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test

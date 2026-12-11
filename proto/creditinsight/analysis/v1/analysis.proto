@@ -10,7 +10,7 @@ syntax = "proto3";
 
 package creditinsight.analysis.v1;
 
-import "creditinsight/categorization/v1/categorization.proto";
+import "creditinsight/counterparties/v1/counterparties.proto";
 
 option csharp_namespace = "CreditInsight.Analysis.V1";
 option java_package = "com.creditinsight.analysis.v1";
@@ -72,7 +72,7 @@ message AnalysisResult {
   AnalysisSummary summary = 3;
   repeated AnalysisFlag flags = 4;
   // Results use transaction IDs as descriptor IDs. Missing/unknown status is never complete.
-  repeated creditinsight.categorization.v1.MerchantCategory merchant_categories = 5;
+  repeated creditinsight.counterparties.v1.MerchantCategory merchant_categories = 5;
   CategorizationStatus categorization_status = 6;
 }
 
@@ -106,14 +106,26 @@ message CurrencyTotal {
   int64 total_in_minor = 2;
   // Sum of debits as a positive number, in minor units.
   int64 total_out_minor = 3;
-  // What is left to spend: total_in_minor - total_out_minor, in minor units. Negative when more went out than came
-  // in. Fixed expenses are not yet categorized, so for now this is the net cash flow.
+  // Net cash flow: total_in_minor - total_out_minor, in minor units. Negative when more went out than came in. Counts
+  // every transaction, including transfers between the applicant's own accounts; see the budget fields below.
   int64 discretionary_minor = 4;
+  // The budget, from the transaction categories, in minor units over the analysed period. Credits in an income
+  // category, never transfers, refunds or winnings.
+  int64 income_minor = 5;
+  // Debits in a fixed-cost category, such as rent, utilities, insurance and loan repayments.
+  int64 fixed_costs_minor = 6;
+  // All other debits counted as spending, including uncategorized ones. Transfers between the applicant's own
+  // accounts are not spending.
+  int64 variable_spending_minor = 7;
+  // income_minor - fixed_costs_minor.
+  int64 disposable_minor = 8;
+  // income_minor - fixed_costs_minor - variable_spending_minor: what is left after all spending.
+  int64 remaining_minor = 9;
 }
 
 // A finding that explains itself and points to the transactions behind it.
 message AnalysisFlag {
-  // Stable identifier of the rule that raised the flag, e.g. "GAMBLING_SPEND".
+  // Stable identifier of the rule that raised the flag, e.g. "GAMBLING".
   string rule_id = 1;
   // Human-readable explanation of why the flag was raised.
   string explanation = 2;

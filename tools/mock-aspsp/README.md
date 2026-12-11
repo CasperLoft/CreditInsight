@@ -4,7 +4,7 @@ Synthetic bank data for Enable Banking's sandbox bank **Mock ASPSP**. With Mock 
 transactions that come back through the real flow, so the Analyser can be tested against known patterns.
 
 All persons, employers and landlords here are fictional. Merchants and gambling operators use real names as card
-descriptors, because the categorizer has to recognize real merchants.
+descriptors, because the Counterparties service has to recognize real merchants.
 
 ## Personas
 
@@ -58,7 +58,7 @@ Last 90 days: spending is 64% of income, and there is no gambling and no overdra
 | Lønkonto        | `CACC` | `DK6895700031884520` | `SL`     |
 | Opsparingskonto | `SVGS` | `DK6795700031884538` | `SO`     |
 
-### Mette Andersen: recreational gambling below the flag
+### Mette Andersen: recreational gambling, low severity
 
 `generate_dk_light_gambling.py` → `mock-aspsp-dk-light-gambling.json`
 
@@ -66,7 +66,8 @@ Mette is 41 and works as a pedagogue in Vejle; she is a single mother. Her incom
 quarterly child benefit (Børne- og ungeydelse) from Udbetaling Danmark. She has a Danske Spil lotto subscription, a
 50–200 DKK Bet365 bet on about half of the weekends (one deposit each time), and a scratch card most months. That is
 about 400 DKK a month, with no growth, no re-deposits and no transfers from savings. She is the counterpart to Mikkel:
-the gambling flag should **stay silent**, which shows where the threshold sits.
+the gambling flag should be raised at **low** severity only, which shows where the medium threshold sits. Any
+gambling raises the flag, as the Confluence flag definition says.
 
 Last 90 days: 1,068 DKK staked (1.4% of income), 260 DKK won, and spending is 83% of income.
 
@@ -84,7 +85,8 @@ commission. Rent is about a third of income, and he has eight streaming and othe
 nights out every weekend, online shopping and two Klarna instalment plans. He has no savings account. His
 spending exceeds his income, so he uses his 15,000 DKK overdraft before every payday; a few card payments are declined
 at the limit and do not appear in the data. Overdraft interest is charged at quarter end. Should raise
-`NEGATIVE_DISPOSABLE` and unusual spending, and **never** the gambling flag.
+`SPENDING_EXCEEDS_INCOME` and unusual spending, and **never** the gambling flag. His fixed costs alone stay below his
+income, so `NEGATIVE_DISPOSABLE` is not raised.
 
 Last 90 days: spending is 107% of income, and the lowest balance is −14,970 DKK.
 
@@ -167,6 +169,10 @@ For the other personas, use the ref code in place of the single letter; for exam
 `'[0-9][0-9][0-9][0-9][0-9][0-9]HL[0-9][0-9][0-9][0-9][0-9]'` in both places.
 
 ## Format
+
+Card payments and cash withdrawals carry a `merchant_category_code`, as a bank gives it for a card transaction.
+Transfers, Betalingsservice debits, payouts and interest carry none, as at a real bank: the Counterparties service can only label
+those once it recognizes merchants by name.
 
 There is no published schema for the upload file. The format follows Enable Banking's own Danish sample
 (`https://enablebanking.com/sample-data/DK-Danske_Bank-synthetic-1.json`): a top-level `accounts` array where each

@@ -1,36 +1,56 @@
 package com.creditinsight.analyser.analysis;
 
+import com.creditinsight.analyser.analysis.model.AnalysisFlag;
+import com.creditinsight.analyser.analysis.model.CurrencyBudget;
+import com.creditinsight.analyser.analysis.model.FlagSeverity;
 import com.creditinsight.analyser.analysis.model.Transaction;
 import com.creditinsight.analyser.analysis.model.TransactionDirection;
 import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisResult;
 import com.creditinsight.analysis.v1.AnalysisStatus;
 import com.creditinsight.analysis.v1.AnalysisSummary;
+import com.creditinsight.analysis.v1.CategorizationStatus;
 import com.creditinsight.analysis.v1.CurrencyTotal;
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /** Maps the shared contract to the transport-independent analysis coordinator. */
 @Component
 class GrpcTransactionAnalyser implements TransactionAnalyser {
+    static final String CATEGORIZATION_INCOMPLETE = "CATEGORIZATION_INCOMPLETE";
     private final AnalysisCoordinator coordinator;
-    private final MerchantCategorizer categorizer;
+    private final CounterpartiesClient counterparties;
 
-    GrpcTransactionAnalyser(AnalysisCoordinator coordinator, MerchantCategorizer categorizer) { this.coordinator = coordinator; this.categorizer = categorizer; }
+    GrpcTransactionAnalyser(AnalysisCoordinator coordinator, CounterpartiesClient counterparties) { this.coordinator = coordinator; this.counterparties = counterparties; }
 
     @Override
     public AnalysisResult analyse(AnalysisRequest request) {
         List<Transaction> transactions = request.getTransactionsList().stream().map(GrpcTransactionAnalyser::toModel).toList();
-        var categorization = categorizer.categorize(transactions, request.getSyntheticMerchantData());
+        var categorization = counterparties.categorize(transactions, request.getSyntheticMerchantData());
         transactions = transactions.stream().map(t -> t.withMerchantCategory(categorization.categories().get(t.transactionId()))).toList();
         var result = coordinator.analyse(request.getAnalysisId(), transactions);
         var summary = AnalysisSummary.newBuilder().setTransactionCount(result.transactionCount());
+        Map<String, CurrencyBudget> budgets = result.budgets().stream()
+                .collect(Collectors.toMap(CurrencyBudget::currency, Function.identity()));
         for (var total : result.currencyTotals()) {
-            summary.addCurrencyTotals(CurrencyTotal.newBuilder().setCurrency(total.currency())
+            var contract = CurrencyTotal.newBuilder().setCurrency(total.currency())
                     .setTotalInMinor(total.totalInMinor()).setTotalOutMinor(total.totalOutMinor())
-                    .setDiscretionaryMinor(total.discretionaryMinor()));
+                    .setDiscretionaryMinor(total.discretionaryMinor());
+            CurrencyBudget budget = budgets.get(total.currency());
+            if (budget != null) {
+                contract.setIncomeMinor(budget.incomeMinor()).setFixedCostsMinor(budget.fixedMinor())
+                        .setVariableSpendingMinor(budget.variableMinor())
+                        .setDisposableMinor(budget.disposableMinor()).setRemainingMinor(budget.remainingMinor());
+            }
+            summary.addCurrencyTotals(contract);
         }
         if (result.period() != null) {
             // LocalDate.toString() is ISO 8601 (yyyy-MM-dd), the format the contract uses.
@@ -42,12 +62,33 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
                 .setSummary(summary)
                 .setCategorizationStatus(categorization.status())
                 .addAllMerchantCategories(transactions.stream().map(Transaction::merchantCategory).toList());
-        for (var flag : result.flags()) {
+        var flags = new ArrayList<>(result.flags());
+        categorizationIncomplete(categorization.status()).ifPresent(flags::add);
+        for (var flag : flags) {
             response.addFlags(com.creditinsight.analysis.v1.AnalysisFlag.newBuilder()
                     .setRuleId(flag.code()).setExplanation(flag.explanation()).setReason(flag.reason())
-                    .addTransactionIds(flag.transactionId()));
+                    .setSeverity(toContract(flag.severity()))
+                    .addAllTransactionIds(flag.transactionIds()));
         }
         return response.build();
+    }
+
+    /**
+     * Without complete merchant labels, the flags that depend on them (gambling, debt collection, cash withdrawals) can
+     * miss transactions, so the findings say so instead of only the categorization status.
+     */
+    static Optional<AnalysisFlag> categorizationIncomplete(CategorizationStatus status) {
+        if (status == CategorizationStatus.CATEGORIZATION_STATUS_COMPLETE) {
+            return Optional.empty();
+        }
+        String cause = status == CategorizationStatus.CATEGORIZATION_STATUS_INCOMPLETE
+                ? "returned an incomplete result" : "was unavailable or returned no status";
+        return Optional.of(new AnalysisFlag(CATEGORIZATION_INCOMPLETE,
+                "Merchant categorization did not complete, so some transactions have no merchant category. Gambling, "
+                        + "debt collection and cash withdrawals may be missing from the flags, and fixed costs such as "
+                        + "utilities may count as other spending. Check the transactions manually.",
+                "Rule CATEGORIZATION_INCOMPLETE: the Counterparties service %s.".formatted(cause),
+                FlagSeverity.MEDIUM, List.of()));
     }
 
     /** Rejects a transaction the contract does not allow, so rules never see half-valid data. */
@@ -61,7 +102,9 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
         return new Transaction(
                 transaction.getTransactionId(), transaction.getAccountId(),
                 transaction.hasEntryReference() ? transaction.getEntryReference() : null,
-                transaction.getAmountMinor(), transaction.getCurrency(), toModel(transaction.getDirection()),
+                // One spelling per currency, as in CurrencyTotals, so budgets and rules group "dkk" with "DKK".
+                transaction.getAmountMinor(), transaction.getCurrency().toUpperCase(Locale.ROOT),
+                toModel(transaction.getDirection()),
                 transaction.hasBookingDate() ? parseDate(transaction.getBookingDate(), "booking_date") : null,
                 transaction.hasTransactionDate() ? parseDate(transaction.getTransactionDate(), "transaction_date") : null,
                 transaction.hasValueDate() ? parseDate(transaction.getValueDate(), "value_date") : null,
@@ -75,6 +118,14 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
             case TRANSACTION_DIRECTION_CREDIT -> TransactionDirection.CREDIT;
             case TRANSACTION_DIRECTION_DEBIT -> TransactionDirection.DEBIT;
             default -> throw new IllegalArgumentException("direction must be credit or debit");
+        };
+    }
+
+    private static com.creditinsight.analysis.v1.FlagSeverity toContract(FlagSeverity severity) {
+        return switch (severity) {
+            case LOW -> com.creditinsight.analysis.v1.FlagSeverity.FLAG_SEVERITY_LOW;
+            case MEDIUM -> com.creditinsight.analysis.v1.FlagSeverity.FLAG_SEVERITY_MEDIUM;
+            case HIGH -> com.creditinsight.analysis.v1.FlagSeverity.FLAG_SEVERITY_HIGH;
         };
     }
 

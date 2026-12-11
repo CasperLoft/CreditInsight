@@ -59,7 +59,7 @@ build keeps stale generated classes.
 
 ## Local configuration
 When running the Analyser outside Aspire, override its gRPC port with an environment variable, for example
-`SPRING_GRPC_SERVER_PORT=9092`. The Categorizer uses port 9091 by default. For a local settings file,
+`SPRING_GRPC_SERVER_PORT=9092`. The Counterparties service uses port 9091 by default. For a local settings file,
 create `src/main/resources/application-local.properties` (gitignored) and run with
 `--spring.profiles.active=local`.
 
@@ -72,15 +72,31 @@ count, the period, the currency totals and completed status; it does not assess 
 ## Currency totals
 
 `CurrencyTotals` sums `amountMinor` per currency: credits into `totalInMinor`, debits into `totalOutMinor`, both as
-non-negative minor units. `discretionaryMinor` is what is left to spend, `totalInMinor - totalOutMinor`, and is
-negative when more went out than came in. Fixed expenses (housing, rent, utilities) are not yet categorized, so for now
-it is the net cash flow; once they are, they are subtracted here, so the rule stays in one place.
+non-negative minor units. `discretionaryMinor` is the net cash flow, `totalInMinor - totalOutMinor`, and is negative
+when more went out than came in. It counts every transaction; the budget below is the categorized view.
 
 Currencies are never converted or combined, so there is one total per currency present, ordered by currency code; no
 transactions gives no totals. Codes are grouped case-insensitively and reported in upper case. A total that does not
 fit in a 64-bit integer is rejected with `INVALID_ARGUMENT` rather than wrapping.
 
 Transfers between the customer's own accounts count both in and out; categorization does not change totals yet.
+
+## Budget
+
+`budget.Budgets` works out the budget per currency from the categories, in minor units over the analysed period, and
+the contract carries it on each `CurrencyTotal`:
+
+| Field | Definition |
+|---|---|
+| `income_minor` | Credits in an `INCOME_*` category. `UNKNOWN` credits, refunds, winnings, loan payouts and transfers are never income. |
+| `fixed_costs_minor` | Debits in a fixed-cost category: housing, utilities, insurance, childcare, fixed transport, loan and BNPL repayments, child support, tax, subscriptions, debt collection |
+| `variable_spending_minor` | Debits in a variable category, including `UNKNOWN` and gambling |
+| `disposable_minor` | Income − fixed costs |
+| `remaining_minor` | Income − fixed costs − variable spending |
+
+Debits in an Excluded category (own-account and person-to-person transfers, refunds) count nowhere. `Category.role()`
+holds each category's budget role, from the Confluence taxonomy. Credits left `UNKNOWN` are summed as unrecognized
+credits: not in the contract, they decide whether income may be incomplete (see [Budget flags](#budget-flags)).
 
 ## Period
 
@@ -94,14 +110,152 @@ data covers, not the lookback window the API asked the bank for.
 `analysis.model.Transaction` is the provider-neutral input to every rule: a stable `transactionId`, account ID,
 optional `entryReference`, absolute `amountMinor` in minor units, currency, `TransactionDirection` (credit or debit),
 optional booking, transaction and value dates, optional counterparty, the description lines in their original
-order, an optional original MCC, and the merchant categorization result. Amounts and directions are kept separate. The Analyser does not know about
-provider pages or the stored raw data; flags point at transactions by `transactionId` alone.
+order, an optional original MCC, and the merchant categorization result. Amounts and directions are kept separate. The
+Analyser does not know about provider pages or the stored raw data; flags point at transactions by `transactionId` alone.
+
+## Categories
+
+Rules read categorized transactions (`CategorizedTransaction`): each transaction with exactly one `Category` from the
+closed list on the Confluence page *Transaction categories and analysis flags* (taxonomy version 2). Rules decide on
+the category only, never on the bank text, and are deterministic: AI may help assign categories, but never raises a
+flag or sets its severity.
+
+Categories come through the `categorization.TransactionCategorizer` interface, which returns one result per
+transaction in the same order (the coordinator rejects anything else). The implementation, `KeywordCategorizer`, first
+uses the merchant label from the Counterparties service (see *Merchant categorization* below), through `MerchantLabelCategories`:
+
+| Merchant label | Debit | Credit |
+|---|---|---|
+| `GAMBLING_OPERATOR` | `GAMBLING` | `GAMBLING_WINNINGS` |
+| `DEBT_COLLECTION_AGENCY` | `DEBT_COLLECTION` | — |
+| `GROCERY_RETAILER` | `GROCERIES` | — |
+| `FOOD_SERVICE` | `RESTAURANTS_AND_TAKEAWAY` | — |
+| `MOTOR_FUEL_RETAILER`, `EV_CHARGING_PROVIDER` | `TRANSPORT_VARIABLE` | — |
+| `AIR_CARRIER`, `LODGING_PROVIDER`, `AUTO_RENTAL_PROVIDER` | `LEISURE_AND_TRAVEL` | — |
+| `UTILITY_PROVIDER` | `UTILITIES` | — |
+| `CASH_DISBURSEMENT` | `CASH_WITHDRAWAL` | — |
+
+A credit from any other merchant may be a refund, so it gets no category from the label. A transaction with no label,
+an `UNKNOWN` label or a credit marked — above falls back to deterministic patterns in the description. No pattern
+names a merchant: recognizing gambling operators, inkasso agencies and utility providers by name belongs to the
+Counterparties service, which does not do it yet.
+
+| Pattern | Category |
+|---|---|
+| A credit whose description has the word `LØN` | `INCOME_SALARY` |
+| A credit described as børne- og ungeydelse | `INCOME_PUBLIC_BENEFIT` |
+| A Betalingsservice debit (`BS …`) for husleje | `HOUSING_RENT` |
+| A Betalingsservice debit for SFO, daginstitution, vuggestue, børnehave or dagpleje | `CHILDCARE` |
+| A Betalingsservice debit for a forsikring or an a-kasse | `INSURANCE` (an a-kasse never reveals union membership) |
+| A Betalingsservice debit for el, energi, varme, vand, internet, bredbånd or mobil | `UTILITIES` |
+| A debit for a pendlerkort or periodekort | `TRANSPORT_FIXED` |
+| A debit without an MCC for a rykker…, overtræk…, morarente…, returgebyr, afvisningsgebyr or for sen betaling (checked before the Betalingsservice patterns) | `PENALTY_FEES` |
+| An otherwise `UNKNOWN` debit and credit, both without an MCC and both described as a transfer (overført…, overførsel…, egen konto, egne konti), of equal amount and currency, on two different accounts, at most 3 days apart | `TRANSFER_OWN_ACCOUNT` (both) |
+| Anything else | `UNKNOWN` |
+
+Words match as whole words, so a short word never matches inside another. Bank MCCs come mostly on card payments, so
+transfers, Betalingsservice debits and income get their category from the patterns, and gambling, debt collection
+and cash withdrawals are only recognized through an MCC (7800–7802 and 7995, 7322, 6010 and 6011). Until the
+Counterparties service recognizes merchants by name, gambling payouts, gambling paid through Betalingsservice and debt collection paid by transfer or Betalingsservice stay
+`UNKNOWN`.
+
+`UNKNOWN` means no category could be assigned with confidence. No rule treats it as any other category.
+
+## Flags
+
+Each flag has a rule code, an explanation with the figures behind it, the reason (the rule that triggered), a severity
+(`LOW`, `MEDIUM` or `HIGH`), and the IDs of every transaction that caused it. No flag rejects an application on its
+own: flags support the employee who assesses the guarantee.
+
+| Code | Raised when | Severity | Transactions listed |
+|---|---|---|---|
+| `DEBT_COLLECTION` | Any transaction is categorized `DEBT_COLLECTION` (inkasso agencies, Gældsstyrelsen) | High | All `DEBT_COLLECTION`, in input order |
+| `GAMBLING` | Any transaction is categorized `GAMBLING` | Low, Medium or High (see below) | All `GAMBLING` and `GAMBLING_WINNINGS`, in input order |
+| `NEGATIVE_DISPOSABLE` | Fixed costs exceed income, per currency | High; Low when income may be incomplete | All fixed-cost debits in the currency |
+| `HIGH_FIXED_COST_RATIO` | Fixed costs exceed 50% of income (provisional), and do not exceed income | Medium; Low when income may be incomplete | All fixed-cost debits in the currency |
+| `SPENDING_EXCEEDS_INCOME` | Income − fixed costs − variable spending is negative, and fixed costs do not exceed income | Medium; Low when income may be incomplete | None: a summary flag |
+| `HIGH_CASH_WITHDRAWAL` | `CASH_WITHDRAWAL` debits exceed 15% of spending (fixed costs plus variable spending), per currency (provisional) | Low | The cash withdrawals in the currency |
+| `PENALTY_FEES` | 3 or more `PENALTY_FEES` debits in the period (provisional) | Medium | All `PENALTY_FEES` debits, in input order |
+| `POSSIBLE_ACCOUNT_TRANSFER` | The description contains `overførsel, konto nr` (see below) | Medium | The matching transaction, one flag each |
+| `CATEGORIZATION_INCOMPLETE` | The Counterparties service was unavailable or did not complete (categorization status not complete) | Medium | None: a summary flag |
+
+`DEBT_COLLECTION` raises one flag per analysis. Its explanation gives the number of transactions and their total per
+currency, for example *2 transactions with debt collection (inkasso or Gældsstyrelsen) in the period, totalling
+1750.50 DKK.* It has no thresholds. Credits categorized `DEBT_COLLECTION` count too: any contact with debt collection
+is worth reviewing.
+
+`HIGH_CASH_WITHDRAWAL` takes its threshold from Danish payment habits, not from the test personas
+(`CashWithdrawalThresholds.PROVISIONAL`). Danmarks Nationalbank put cash at about 7% of the value of payments in
+physical trade in 2025. Rent, bills and online shopping are paid digitally, so a typical applicant's cash share of all
+spending is lower still; 15% is about twice the national share. Exactly 15% raises nothing.
+
+`PENALTY_FEES` finds fees by fee words only, never by merchant, and only on debits without an MCC: banks and creditors
+book fees themselves, so a card payment described "OVERTRÆK TIL SOFA" stays a purchase. Plain "gebyr" or "renter" is not
+enough, since card fees and loan interest are not penalties. The threshold comes from renteloven § 9 b, which allows a
+reminder fee for at most three reminders about the same claim (`PenaltyFeeThresholds.PROVISIONAL`). The count spans
+currencies; the totals in the explanation are per currency.
+
+### Gambling
+
+`GamblingRule` raises one flag when any transaction is `GAMBLING`. It describes spending; it does not assess gambling
+addiction. Winnings never count as income: they only reduce the net loss. Amounts are compared per currency.
+
+| Metric | Definition |
+|---|---|
+| Monthly spend | Sum of `GAMBLING` × 30.4375 ÷ days in the period |
+| Share of income | Sum of `GAMBLING` ÷ sum of credits in an `INCOME_*` category, same currency. Not available without income; `UNKNOWN` credits are never income. When income may be incomplete (unrecognized credits ≥ 10% of income), the share is given against recognized income and does not raise the severity. |
+| Net | `GAMBLING` − `GAMBLING_WINNINGS` over the period. Payouts by transfer carry no MCC and are rarely identified, so without any `GAMBLING_WINNINGS` the explanation gives the amount staked and says no winnings were identified. |
+| Gambling days per month | Distinct days with a `GAMBLING` transaction × 30.4375 ÷ days in the period, counting a period shorter than a month as one month |
+| Trend | `GAMBLING` in the last third of the period ÷ the first third |
+| Repeat-deposit days | Days with `repeatDepositCount` or more `GAMBLING` transactions |
+
+Severity, with the thresholds in `GamblingThresholds.PROVISIONAL`. The values are open on Confluence and were picked
+against the Mock ASPSP personas:
+
+| Severity | Raised when |
+|---|---|
+| High | Share of income ≥ 15%, or 3 or more days with 3 or more deposits, or a trend ≥ 2× when already Medium |
+| Medium | Share of income ≥ 5%, or ≥ 5 gambling days per month |
+| Low | Any other gambling (Confluence's *Info*; the contract has no info severity) |
+
+The trend only raises an already Medium flag, because small amounts make it noisy. With the personas (last 90 days of
+the generated data, ending 10 December 2026, or 8 December for Mette) and the Counterparties service running, Mikkel is High
+(12 repeat-deposit days, trend 3.1×; his payouts arrive by transfer and are unrecognized credits of about 19% of his
+income, so his 50.9% share does not count), Mette is Low (1.0%, 7 gambling days) and Sofie and Henrik raise
+nothing. Their gambling deposits carry MCC 7995; their payouts and Danske Spil subscriptions carry none, so they are
+not counted. The explanation reads, for Mikkel: *Gambling: 12327 DKK per month on average (50.9% of recognized income; income may be incomplete) with 5
+counterparties on 37 days. Net over the period: 36450 DKK staked, no winnings identified. DKK spending changed 3.1× from the first to the last
+third of the period. 12 days had 3 or more deposits.*
+
+Open on Confluence: whether gambling should be a flag of its own at all, which needs DPIA evidence that it predicts
+risk beyond the amount spent.
+
+### Budget flags
+
+`NEGATIVE_DISPOSABLE`, `HIGH_FIXED_COST_RATIO` and `SPENDING_EXCEEDS_INCOME` read the budget above and decide on the
+period totals; the explanation gives monthly averages (× 30.4375 ÷ days in the period). At most one of them is raised
+per currency, the most severe. None is raised without categorized income in the currency, since a salary the
+categorizer missed would otherwise make every budget look negative. The fixed-cost share threshold is in
+`BudgetThresholds.PROVISIONAL`.
+
+Income may also be only partly recognized, for example a salary with a pension the categorizer missed. When credits
+left `UNKNOWN` reach 10% of recognized income in the currency (provisional, `BudgetThresholds.unrecognizedCreditPct`),
+a budget flag is still raised but at Low severity, and its explanation adds *Income may be incomplete: another … DKK
+per month came in that was not recognized as income.*
+
+Because the window is 90 days counted back from the fetch, it can hold one more rent payment than salary payments, or
+the other way round. Period totals then overstate or understate the budget by up to one month's amount.
+
+With the same personas, Henrik raises `SPENDING_EXCEEDS_INCOME` (*Spending exceeds income by 3047 DKK per month:
+income 30438 DKK, fixed costs 12350 DKK and other spending 21135 DKK.*), Mikkel raises it at Low beside `GAMBLING`
+because of his unrecognized payouts, and Sofie
+and Mette raise no budget flag. None reaches 50% fixed costs; Mette is closest at 48.6%.
 
 ## Possible account transfer rule
 
 `PossibleAccountTransferRule` examines each transaction's remittance information for the literal
 indicator `overførsel, konto nr`, ignoring case. It returns one `POSSIBLE_ACCOUNT_TRANSFER` flag
-per matching transaction, with a reason and the transaction's ID. It does not include the full
+per matching transaction, severity medium, with a reason and the transaction's ID. It does not include the full
 remittance text in the flag.
 
 This is a text-based review indicator, not proof of a transfer or that both accounts have the
@@ -110,16 +264,18 @@ without representing one.
 
 ## Merchant categorization
 
-The Analyser calls the separate Categorizer synchronously before running rules. Configure
-`CATEGORIZER_ADDRESS` (default `localhost:9091`) and `CATEGORIZER_TIMEOUT` (default `PT12S`);
+The Analyser calls the separate Counterparties service synchronously before running rules. Configure
+`COUNTERPARTIES_ADDRESS` (default `localhost:9091`) and `COUNTERPARTIES_TIMEOUT` (default `PT12S`);
 Aspire supplies the endpoint. Transaction IDs must be unique within an analysis and are used as
 descriptor IDs. Results are joined by ID and exposed with the original MCC, Visa evidence,
 merchant label and its source and explanation. Missing, duplicate, unexpected, or inconsistent
 results and service failures produce unknown results and an unknown batch status. An older
-Categorizer response without `incomplete` also has unknown status. Existing totals and rules are unchanged.
+Counterparties service response without `incomplete` also has unknown status. Whenever the status is not complete, the
+analysis still completes and adds a `CATEGORIZATION_INCOMPLETE` flag, since gambling, debt collection and cash
+withdrawals by card may then be missing from the flags.
 
 AI is disabled by default at this boundary. Only explicitly synthetic test inputs may opt in: both
-`CATEGORIZER_SYNTHETIC_AI_ENABLED=true` on the Analyser and `synthetic_merchant_data=true` on the
+`COUNTERPARTIES_SYNTHETIC_AI_ENABLED=true` on the Analyser and `synthetic_merchant_data=true` on the
 analysis request are required. The opt-in is an assertion by the caller, not a detector; never enable
 it for real customer data. Only the counterparty is used as merchant text. An omitted MCC may be
 eligible for AI; a supplied MCC, including blank, invalid, unlisted, or unmapped values, never is.

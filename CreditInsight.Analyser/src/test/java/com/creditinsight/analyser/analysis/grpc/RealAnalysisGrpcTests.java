@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.AnalysisStatus;
 import com.creditinsight.analysis.v1.CurrencyTotal;
+import com.creditinsight.analysis.v1.FlagSeverity;
 import com.creditinsight.analysis.v1.Transaction;
 import com.creditinsight.analysis.v1.TransactionAnalysisServiceGrpc;
 import com.creditinsight.analysis.v1.TransactionDirection;
@@ -44,15 +45,20 @@ class RealAnalysisGrpcTests {
             // Two debits of 500 and credits of 500 and 2,000, all in DKK.
             assertThat(result.getSummary().getCurrencyTotalsList()).containsExactly(CurrencyTotal.newBuilder()
                     .setCurrency("DKK").setTotalInMinor(2_500).setTotalOutMinor(1_000).setDiscretionaryMinor(1_500)
+                    // No credit is categorized as income, and the two uncategorized debits are other spending.
+                    .setVariableSpendingMinor(1_000).setRemainingMinor(-1_000)
                     .build());
             // tx-4 has only a value date, which is used when the booking and transaction dates are missing.
             assertThat(result.getSummary().getPeriodStart()).isEqualTo("2026-09-01");
             assertThat(result.getSummary().getPeriodEnd()).isEqualTo("2026-11-30");
-            assertThat(result.getFlagsCount()).isEqualTo(2);
+            // No Counterparties service runs in this test, so the last flag says categorization did not complete.
+            assertThat(result.getFlagsCount()).isEqualTo(3);
+            assertThat(result.getFlags(2).getRuleId()).isEqualTo("CATEGORIZATION_INCOMPLETE");
             var first = result.getFlags(0);
             assertThat(first.getRuleId()).isEqualTo("POSSIBLE_ACCOUNT_TRANSFER");
             assertThat(first.getExplanation()).isNotBlank();
             assertThat(first.getReason()).contains("overførsel, konto nr");
+            assertThat(first.getSeverity()).isEqualTo(FlagSeverity.FLAG_SEVERITY_MEDIUM);
             assertThat(first.getTransactionIdsList()).containsExactly("tx-1");
             // A transaction without a bank reference is flagged the same way, by its ID.
             assertThat(result.getFlags(1).getTransactionIdsList()).containsExactly("tx-2");

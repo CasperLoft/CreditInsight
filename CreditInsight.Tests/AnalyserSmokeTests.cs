@@ -67,7 +67,11 @@ public sealed class AnalyserSmokeTests
         Assert.Equal(analysisId, result.AnalysisId);
         Assert.Equal(AnalysisStatus.Completed, result.Status);
         Assert.Equal(6, result.Summary.TransactionCount);
-        Assert.Equal([new CurrencyTotal("DKK", 100, 59_000, -58_900)], result.Summary.CurrencyTotals);
+        // In: 1.00. Out: 10.00 + 500.00 + 75.00 + 2.00 + 3.00.
+        // No transaction is categorized as income, so all debits are other spending.
+        Assert.Equal(
+            [new CurrencyTotal("DKK", 100, 59_000, -58_900, new CurrencyBudget(0, 0, 59_000, 0, -59_000))],
+            result.Summary.CurrencyTotals);
         // The synthetic transactions have no dates.
         Assert.Null(result.Summary.Period);
         Assert.Collection(result.Flags,
@@ -88,7 +92,7 @@ public sealed class AnalyserSmokeTests
         Assert.Equal("0742", categories[transactions[4].TransactionId].MerchantCategoryCode);
         Assert.Equal("0000", categories[transactions[5].TransactionId].MerchantCategoryCode);
 
-        if (Environment.GetEnvironmentVariable("CREDITINSIGHT_EXPECT_CATEGORIZER_UNAVAILABLE") == "1")
+        if (Environment.GetEnvironmentVariable("CREDITINSIGHT_EXPECT_COUNTERPARTIES_UNAVAILABLE") == "1")
         {
             Assert.Equal(CategorizationStatus.Unknown, result.CategorizationStatus);
             Assert.All(categories.Values, category => Assert.Equal("Unknown", category.MerchantLabel));
