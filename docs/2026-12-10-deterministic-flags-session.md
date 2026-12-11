@@ -97,3 +97,19 @@ replaces the classes underneath the live process; lazily loaded classes then mix
   not dilute the share. `UNKNOWN` debits do count, which makes the share conservative while categorization is thin.
 - Sources: https://www.nationalbanken.dk/da/viden-og-nyheder/presse/arkiv/2026/danskerne-betaler-mere-digitalt-det-goer-offline-betalinger-endnu-vigtigere-som-beredskab-26-06-2026,
   https://www.nationalbanken.dk/media/zrqlxh3q/analysis-danish-households-opt-out-of-cash-payments.pdf
+
+## Penalty fees (2026-12-11)
+
+- **Fee words, not merchants.** rykker…, overtræk…, morarente…, returgebyr, afvisningsgebyr, "for sen betaling". Plain
+  "gebyr" (kortgebyr) and "renter" (loan interest) are left out: they are not penalties.
+- **Only debits without an MCC.** Fees are booked by the bank or the creditor, never paid by card, so a card purchase
+  whose text happens to say "overtræk" (a sofa cover) is never a fee. Checked before the Betalingsservice patterns, so
+  "BS RYKKERGEBYR NORLYS EL" is a penalty and not a utility bill.
+- **Text, not bank transaction codes.** The ISO codes (`AccountManagement / Interest`) would be more reliable for
+  overdraft interest, but they are not in the gRPC contract. Passing them through is a later step if the patterns miss
+  too much.
+- **Threshold from renteloven, not personas.** § 9 b allows a reminder fee for at most three reminders about one claim,
+  10 days apart. `PenaltyFeeCount` 3 is a claim that went through the whole reminder process, or misses on several
+  bills. Henrik has two "RENTER OVERTRÆK" in the window and does not raise it. Monthly overdraft interest over a 90-day
+  window reaches 3 and does: being over the limit every month is worth a look.
+- Sources: https://danskelove.dk/renteloven/9b, https://www.lovguiden.dk/praksisoversigt/penge-og-finansvaesen/rykkergebyrer-og-inkassoomkostninger

@@ -148,6 +148,7 @@ Counterparties service, which does not do it yet.
 | A Betalingsservice debit for a forsikring or an a-kasse | `INSURANCE` (an a-kasse never reveals union membership) |
 | A Betalingsservice debit for el, energi, varme, vand, internet, bredbånd or mobil | `UTILITIES` |
 | A debit for a pendlerkort or periodekort | `TRANSPORT_FIXED` |
+| A debit without an MCC for a rykker…, overtræk…, morarente…, returgebyr, afvisningsgebyr or for sen betaling (checked before the Betalingsservice patterns) | `PENALTY_FEES` |
 | An otherwise `UNKNOWN` debit and credit of equal amount and currency, on two different accounts, at most 3 days apart | `TRANSFER_OWN_ACCOUNT` (both) |
 | Anything else | `UNKNOWN` |
 
@@ -173,6 +174,7 @@ own: flags support the employee who assesses the guarantee.
 | `HIGH_FIXED_COST_RATIO` | Fixed costs exceed 50% of income (provisional), and do not exceed income | Medium | All fixed-cost debits in the currency |
 | `SPENDING_EXCEEDS_INCOME` | Income − fixed costs − variable spending is negative, and fixed costs do not exceed income | Medium | None: a summary flag |
 | `HIGH_CASH_WITHDRAWAL` | `CASH_WITHDRAWAL` debits exceed 15% of spending (fixed costs plus variable spending), per currency (provisional) | Low | The cash withdrawals in the currency |
+| `PENALTY_FEES` | 3 or more `PENALTY_FEES` debits in the period (provisional) | Medium | All `PENALTY_FEES` debits, in input order |
 | `POSSIBLE_ACCOUNT_TRANSFER` | The description contains `overførsel, konto nr` (see below) | Medium | The matching transaction, one flag each |
 
 `DEBT_COLLECTION` raises one flag per analysis. Its explanation gives the number of transactions and their total per
@@ -184,6 +186,12 @@ is worth reviewing.
 (`CashWithdrawalThresholds.PROVISIONAL`). Danmarks Nationalbank put cash at about 7% of the value of payments in
 physical trade in 2025. Rent, bills and online shopping are paid digitally, so a typical applicant's cash share of all
 spending is lower still; 15% is about twice the national share. Exactly 15% raises nothing.
+
+`PENALTY_FEES` finds fees by fee words only, never by merchant, and only on debits without an MCC: banks and creditors
+book fees themselves, so a card payment described "OVERTRÆK TIL SOFA" stays a purchase. Plain "gebyr" or "renter" is not
+enough, since card fees and loan interest are not penalties. The threshold comes from renteloven § 9 b, which allows a
+reminder fee for at most three reminders about the same claim (`PenaltyFeeThresholds.PROVISIONAL`). The count spans
+currencies; the totals in the explanation are per currency.
 
 ### Gambling
 

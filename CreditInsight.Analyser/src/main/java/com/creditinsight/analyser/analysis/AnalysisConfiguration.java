@@ -11,6 +11,8 @@ import com.creditinsight.analyser.analysis.rules.GamblingThresholds;
 import com.creditinsight.analyser.analysis.rules.HighCashWithdrawalRule;
 import com.creditinsight.analyser.analysis.rules.HighFixedCostRatioRule;
 import com.creditinsight.analyser.analysis.rules.NegativeDisposableRule;
+import com.creditinsight.analyser.analysis.rules.PenaltyFeeThresholds;
+import com.creditinsight.analyser.analysis.rules.PenaltyFeesRule;
 import com.creditinsight.analyser.analysis.rules.PossibleAccountTransferRule;
 import com.creditinsight.analyser.analysis.rules.SpendingExceedsIncomeRule;
 import java.util.List;
@@ -39,6 +41,9 @@ class AnalysisConfiguration {
 
     @Bean
     AnalysisRule highCashWithdrawalRule() { return new HighCashWithdrawalRule(CashWithdrawalThresholds.PROVISIONAL); }
+
+    @Bean
+    AnalysisRule penaltyFeesRule() { return new PenaltyFeesRule(PenaltyFeeThresholds.PROVISIONAL); }
 
     /** Merchant labels from the Counterparties service first, then keyword patterns. */
     @Bean

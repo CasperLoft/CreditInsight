@@ -22,6 +22,11 @@ import java.util.regex.Pattern;
  *   <li>Betalingsservice debits (description starting {@code BS}) for rent, childcare, insurance and a-kasse, and
  *       utilities are {@code HOUSING_RENT}, {@code CHILDCARE}, {@code INSURANCE} and {@code UTILITIES}. A-kasse counts
  *       as insurance, so no category reveals union membership. Commuter passes are {@code TRANSPORT_FIXED}.</li>
+ *   <li>Debits without an MCC that name a penalty fee are {@code PENALTY_FEES}: a reminder fee (rykker…), overdraft
+ *       interest or fees (overtræk…), late-payment interest (morarente…), a returned-payment fee or a fee for late
+ *       payment. Banks and creditors book these fees themselves, never as a card payment, so a debit with an MCC is a
+ *       purchase and never matches. Plain "gebyr" or "renter" is not enough: card fees and loan interest are not
+ *       penalties.</li>
  *   <li>A debit and a credit left {@code UNKNOWN}, of equal amount and currency, on two different accounts of the
  *       applicant and at most {@value #TRANSFER_WINDOW_DAYS} days apart, are both {@code TRANSFER_OWN_ACCOUNT}.</li>
  * </ul>
@@ -36,6 +41,8 @@ public final class KeywordCategorizer implements TransactionCategorizer {
     private static final Pattern INSURANCE = words("\\p{L}*forsikring", "a-kasse");
     private static final Pattern UTILITIES = words("el", "energi", "varme", "vand", "internet", "bredbånd", "mobil");
     private static final Pattern COMMUTER_PASS = words("pendlerkort", "periodekort");
+    private static final Pattern PENALTY_FEE = words("rykker\\p{L}*", "overtræk\\p{L}*", "morarente\\p{L}*",
+            "returgebyr", "afvisningsgebyr", "for\\s+sen\\s+betaling");
     static final int TRANSFER_WINDOW_DAYS = 3;
 
     @Override
@@ -95,6 +102,10 @@ public final class KeywordCategorizer implements TransactionCategorizer {
         if (credit && CHILD_BENEFIT.matcher(description).find()) {
             return Category.INCOME_PUBLIC_BENEFIT;
         }
+        // Before Betalingsservice: "BS RYKKERGEBYR NORLYS EL" is a penalty, not a utility bill.
+        if (!credit && hasNoMcc(transaction) && PENALTY_FEE.matcher(description).find()) {
+            return Category.PENALTY_FEES;
+        }
         if (!credit && BETALINGSSERVICE.matcher(description).find()) {
             if (RENT.matcher(description).find()) {
                 return Category.HOUSING_RENT;
@@ -113,6 +124,10 @@ public final class KeywordCategorizer implements TransactionCategorizer {
             return Category.TRANSPORT_FIXED;
         }
         return Category.UNKNOWN;
+    }
+
+    private static boolean hasNoMcc(Transaction transaction) {
+        return transaction.merchantCategoryCode() == null || transaction.merchantCategoryCode().isBlank();
     }
 
     private static Pattern words(String... alternatives) {

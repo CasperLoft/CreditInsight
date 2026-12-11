@@ -35,6 +35,17 @@ class KeywordCategorizerTest {
             DEBIT  | Netto                      | KØB HUSLEJE-BOG                         | UNKNOWN
             DEBIT  | Midttrafik                 | MIDTTRAFIK PENDLERKORT                  | TRANSPORT_FIXED
             CREDIT | Norlys                     | BS NORLYS EL                            | UNKNOWN
+            DEBIT  | Danske Bank                | RENTER OVERTRÆK                         | PENALTY_FEES
+            DEBIT  | Danske Bank                | OVERTRÆKSGEBYR                          | PENALTY_FEES
+            DEBIT  | Norlys                     | BS RYKKERGEBYR NORLYS EL                | PENALTY_FEES
+            DEBIT  | Telenor                    | RYKKER 2 FAKTURA 4471                   | PENALTY_FEES
+            DEBIT  | Lindorff                   | MORARENTER FAKTURA 4471                 | PENALTY_FEES
+            DEBIT  | Danske Bank                | RETURGEBYR BETALINGSSERVICE             | PENALTY_FEES
+            DEBIT  | Telia                      | GEBYR FOR SEN BETALING                  | PENALTY_FEES
+            DEBIT  | Danske Bank                | KORTGEBYR                               | UNKNOWN
+            DEBIT  | Danske Bank                | RENTER                                  | UNKNOWN
+            DEBIT  | Ilva                       | SOFAOVERTRÆK                            | UNKNOWN
+            CREDIT | Norlys                     | TILBAGEBETALT RYKKERGEBYR               | UNKNOWN
             """)
     void categorizesKnownPatternsAndLeavesTheRestUnknown(
             TransactionDirection direction, String counterparty, String description, Category expected) {
@@ -114,6 +125,15 @@ class KeywordCategorizerTest {
     void categorizesFromTheMerchantLabel(TransactionDirection direction, MerchantLabel label, Category expected) {
         assertThat(categorizer.categorize(List.of(labelled("tx-1", direction, label, "SYNTHETIC MERCHANT"))))
                 .singleElement().satisfies(result -> assertThat(result.category()).isEqualTo(expected));
+    }
+
+    @Test
+    void neverTreatsACardPurchaseAsAPenaltyFee() {
+        var purchase = new Transaction("buy", "account-a", null, 49_900, "DKK", TransactionDirection.DEBIT,
+                null, null, null, "Bolia", List.of("OVERTRÆK TIL SOFA"), "5712", null);
+
+        assertThat(categorizer.categorize(List.of(purchase))).singleElement()
+                .satisfies(result -> assertThat(result.category()).isEqualTo(Category.UNKNOWN));
     }
 
     @Test
