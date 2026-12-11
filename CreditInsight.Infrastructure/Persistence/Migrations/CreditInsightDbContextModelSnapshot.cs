@@ -113,6 +113,11 @@ namespace CreditInsight.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<string>("MerchantCategoryCode")
+                        .HasMaxLength(4)
+                        .HasColumnType("nchar(4)")
+                        .IsFixedLength();
+
                     b.Property<string>("SourceAccountId")
                         .IsRequired()
                         .HasMaxLength(256)

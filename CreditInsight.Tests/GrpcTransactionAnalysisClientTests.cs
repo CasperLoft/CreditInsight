@@ -21,15 +21,17 @@ public sealed class GrpcTransactionAnalysisClientTests
         var full = new Transaction(
             Guid.NewGuid(), "account-1", "ref-1", 12345, "DKK", TransactionDirection.Debit,
             new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 3), "Shop",
-            ["Overførsel, konto nr. 12345678", "Synthetic"], new TransactionProvenance("account-1", 3, 7));
+            ["Overførsel, konto nr. 12345678", "Synthetic"], "5411", new TransactionProvenance("account-1", 3, 7));
         var sparse = new Transaction(
             Guid.NewGuid(), "account-1", null, 10, "EUR", TransactionDirection.Credit,
-            null, null, null, null, [], new TransactionProvenance("account-1", 4, 0));
+            null, null, null, null, [], null, new TransactionProvenance("account-1", 4, 0));
 
-        await CreateClient(invoker).AnalyseAsync(AnalysisId, [full, sparse]);
+        var invalidMcc = sparse with { TransactionId = Guid.NewGuid(), MerchantCategoryCode = string.Empty };
+        await CreateClient(invoker).AnalyseAsync(AnalysisId, [full, sparse, invalidMcc]);
 
         var request = Assert.IsType<Proto.AnalysisRequest>(invoker.Request);
         Assert.Equal(AnalysisId.ToString(), request.AnalysisId);
+        Assert.False(request.SyntheticMerchantData);
         Assert.Collection(request.Transactions,
             transaction =>
             {
@@ -43,6 +45,8 @@ public sealed class GrpcTransactionAnalysisClientTests
                 Assert.Equal("2026-01-03", transaction.ValueDate);
                 Assert.Equal("Shop", transaction.Counterparty);
                 Assert.Equal("ref-1", transaction.EntryReference);
+                Assert.True(transaction.HasMerchantCategoryCode);
+                Assert.Equal("5411", transaction.MerchantCategoryCode);
                 Assert.Equal(["Overførsel, konto nr. 12345678", "Synthetic"], transaction.RemittanceInformation);
             },
             transaction =>
@@ -54,7 +58,13 @@ public sealed class GrpcTransactionAnalysisClientTests
                 Assert.False(transaction.HasValueDate);
                 Assert.False(transaction.HasCounterparty);
                 Assert.False(transaction.HasEntryReference);
+                Assert.False(transaction.HasMerchantCategoryCode);
                 Assert.Empty(transaction.RemittanceInformation);
+            },
+            transaction =>
+            {
+                Assert.True(transaction.HasMerchantCategoryCode);
+                Assert.Empty(transaction.MerchantCategoryCode);
             });
         Assert.NotNull(invoker.Options.Deadline);
     }

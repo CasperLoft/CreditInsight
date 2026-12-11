@@ -241,16 +241,19 @@ field numbers and names are `reserved`, and a breaking change goes in a new `v2`
 change is reviewed by both the .NET and the Java owner, and both projects must build and pass their tests before merge.
 
 ### Smoke test (.NET → Java)
-`AnalyserSmokeTests` normalizes synthetic Enable Banking pages in .NET, sends the transactions to a running analyser
-through the API's real DI registration, and checks that the `POSSIBLE_ACCOUNT_TRANSFER` flags carry the IDs of the
-matching transactions, with and without an entry reference. It is skipped unless `CREDITINSIGHT_ANALYSER_ADDRESS` is set:
+`AnalyserSmokeTests` sends normalized synthetic Enable Banking transactions through the API's real gRPC client.
+It checks that flags and merchant labels refer to the correct transaction IDs and that unknown MCCs stay unknown.
+From the repository root, run these in separate terminals. The test only requires deterministic MCC lookup and runs
+without Claude credentials.
 
 ```
-cd CreditInsight.Analyser && ./mvnw spring-boot:run      # terminal 1
-CREDITINSIGHT_ANALYSER_ADDRESS=http://localhost:9090 dotnet test --filter AnalyserSmokeTests   # terminal 2
+cd CreditInsight.Categorizer && ./mvnw spring-boot:run  # terminal 1
+cd CreditInsight.Analyser && ./mvnw spring-boot:run     # terminal 2
+CREDITINSIGHT_ANALYSER_ADDRESS=http://localhost:9090 dotnet test --filter AnalyserSmokeTests   # terminal 3
 ```
 
-In PowerShell, set the variable with `$env:CREDITINSIGHT_ANALYSER_ADDRESS = "http://localhost:9090"` first.
+To verify that totals and flags still work with the Categorizer stopped, rerun with
+`CREDITINSIGHT_EXPECT_CATEGORIZER_UNAVAILABLE=1`. In PowerShell, set the variables with `$env:NAME = "value"` before running the test.
 
 ## Working together
 - Branch from `main`, open a PR, the other developer reviews. Don't push to `main` directly.

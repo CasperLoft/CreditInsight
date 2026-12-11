@@ -123,5 +123,7 @@ AI is disabled by default at this boundary. Only explicitly synthetic test input
 analysis request are required. The opt-in is an assertion by the caller, not a detector; never enable
 it for real customer data. Only the counterparty is used as merchant text. An omitted MCC may be
 eligible for AI; a supplied MCC, including blank, invalid, unlisted, or unmapped values, never is.
-The normalized bank-data pipeline does not currently extract or persist MCCs, so production-shaped
-requests cannot yet supply them through .NET. Self-reported AI confidence is uncalibrated.
+The .NET bank-data pipeline forwards valid MCCs, including leading zeroes. It omits missing and
+JSON `null` values and sends an empty MCC for supplied invalid values, keeping them out of AI fallback.
+SQL stores valid MCCs. The original invalid value stays in the raw input blob. Self-reported AI confidence
+is uncalibrated.
