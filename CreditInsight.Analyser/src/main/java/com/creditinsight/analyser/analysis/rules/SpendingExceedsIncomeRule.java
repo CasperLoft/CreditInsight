@@ -28,14 +28,16 @@ public final class SpendingExceedsIncomeRule implements AnalysisRule {
         return Budgets.calculate(transactions).stream()
                 .filter(b -> b.incomeMinor() > 0 && b.disposableMinor() >= 0 && b.remainingMinor() < 0)
                 .map(b -> new AnalysisFlag(CODE,
-                        "Spending exceeds income by %s %s: income %s, fixed costs %s and other spending %s."
+                        ("Spending is higher than income by about %s %s.\n"
+                                + "Income about %s, fixed costs %s and other spending %s, all %s.")
                                 .formatted(period.amount(-b.remainingMinor(), b.currency()), period.unit(),
                                         period.amount(b.incomeMinor(), b.currency()),
                                         period.amount(b.fixedMinor(), b.currency()),
-                                        period.amount(b.variableMinor(), b.currency()))
+                                        period.amount(b.variableMinor(), b.currency()), period.unit())
                                 + IncomeCaveat.explanation(b, thresholds, period),
-                        ("Rule SPENDING_EXCEEDS_INCOME: income minus fixed costs minus other spending is below zero (%s). "
-                                + "Transfers between own accounts, refunds, winnings and loan payouts are not counted.")
+                        ("Income does not cover fixed costs plus other spending (%s).\n"
+                                + "Transfers between own accounts, refunds, gambling winnings and loan payouts do not "
+                                + "count as income.")
                                 .formatted(b.currency()) + IncomeCaveat.reason(b, thresholds, FlagSeverity.MEDIUM),
                         IncomeCaveat.severity(b, thresholds, FlagSeverity.MEDIUM), List.of()))
                 .toList();

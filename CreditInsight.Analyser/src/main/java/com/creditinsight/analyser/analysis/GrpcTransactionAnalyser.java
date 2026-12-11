@@ -84,10 +84,11 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
         String cause = status == CategorizationStatus.CATEGORIZATION_STATUS_INCOMPLETE
                 ? "returned an incomplete result" : "was unavailable or returned no status";
         return Optional.of(new AnalysisFlag(CATEGORIZATION_INCOMPLETE,
-                "Merchant categorization did not complete, so some transactions have no merchant category. Gambling, "
-                        + "debt collection and cash withdrawals may be missing from the flags, and fixed costs such as "
-                        + "utilities may count as other spending. Check the transactions manually.",
-                "Rule CATEGORIZATION_INCOMPLETE: the Counterparties service %s.".formatted(cause),
+                "Some transactions could not be given a merchant category.\n"
+                        + "Gambling, debt collection and cash withdrawals may be missing from the other flags.\n"
+                        + "Fixed costs such as utilities may be counted as other spending.\n"
+                        + "Check the transactions manually.",
+                "The merchant categorization service %s.".formatted(cause),
                 FlagSeverity.MEDIUM, List.of()));
     }
 

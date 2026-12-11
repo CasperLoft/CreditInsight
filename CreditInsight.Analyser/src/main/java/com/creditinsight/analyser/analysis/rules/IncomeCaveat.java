@@ -20,17 +20,19 @@ final class IncomeCaveat {
         return applies(budget, thresholds) ? FlagSeverity.LOW : severity;
     }
 
-    /** Appended to the explanation, or empty. */
+    /** A line appended to the explanation, or empty. */
     static String explanation(CurrencyBudget budget, BudgetThresholds thresholds, BudgetPeriod period) {
-        return !applies(budget, thresholds) ? "" : " Income may be incomplete: another %s %s came in that was not recognized as income."
+        return !applies(budget, thresholds) ? "" : ("\nIncome may be incomplete: another %s %s came in that was not "
+                + "recognized as income, such as a pension or a second salary.")
                 .formatted(period.amount(budget.unrecognizedCreditMinor(), budget.currency()), period.unit());
     }
 
-    /** Appended to the reason, or empty. */
+    /** A line appended to the reason, or empty. */
     static String reason(CurrencyBudget budget, BudgetThresholds thresholds, FlagSeverity severity) {
-        return !applies(budget, thresholds) ? "" : " Severity LOW instead of %s: unrecognized credits are %s of income, ≥ %s%%."
-                .formatted(severity, String.format(Locale.ROOT, "%.1f%%",
-                                100.0 * budget.unrecognizedCreditMinor() / budget.incomeMinor()),
-                        HighFixedCostRatioRule.num(thresholds.unrecognizedCreditPct()));
+        return !applies(budget, thresholds) ? "" : ("\nRated low instead of %s because income may be incomplete: money "
+                + "coming in that was not recognized as income is %s of income (%s%% or more).")
+                .formatted(severity.name().toLowerCase(Locale.ROOT),
+                        Amounts.percent(100.0 * budget.unrecognizedCreditMinor() / budget.incomeMinor()),
+                        Amounts.number(thresholds.unrecognizedCreditPct()));
     }
 }

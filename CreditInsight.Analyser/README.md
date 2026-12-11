@@ -163,9 +163,13 @@ Counterparties service recognizes merchants by name, gambling payouts, gambling 
 
 ## Flags
 
-Each flag has a rule code, an explanation with the figures behind it, the reason (the rule that triggered), a severity
+Each flag has a rule code, an explanation with the figures behind it, the reason (why it has its severity), a severity
 (`LOW`, `MEDIUM` or `HIGH`), and the IDs of every transaction that caused it. No flag rejects an application on its
 own: flags support the employee who assesses the guarantee.
+
+The explanation and reason are written for that employee, not for developers: plain language, one fact or criterion
+per line (separated by `\n`, so a client can show them as a list), and amounts and figures in Danish style
+(`12.677 DKK`, `52,9%`).
 
 | Code | Raised when | Severity | Transactions listed |
 |---|---|---|---|
@@ -223,9 +227,14 @@ the generated data, ending 10 December 2026, or 8 December for Mette) and the Co
 (12 repeat-deposit days, trend 3.1×; his payouts arrive by transfer and are unrecognized credits of about 19% of his
 income, so his 50.9% share does not count), Mette is Low (1.0%, 7 gambling days) and Sofie and Henrik raise
 nothing. Their gambling deposits carry MCC 7995; their payouts and Danske Spil subscriptions carry none, so they are
-not counted. The explanation reads, for Mikkel: *Gambling: 12327 DKK per month on average (50.9% of recognized income; income may be incomplete) with 5
-counterparties on 37 days. Net over the period: 36450 DKK staked, no winnings identified. DKK spending changed 3.1× from the first to the last
-third of the period. 12 days had 3 or more deposits.*
+not counted. The explanation reads, for Mikkel, one line each:
+
+- *Spends about 12.327 DKK a month on gambling, which is 50,9% of recognized income. Some money coming in was not
+  recognized as income, so the real share may be lower.*
+- *Paid 5 different gambling companies on 37 different days.*
+- *Staked 36.450 DKK in total. No winnings were identified; winnings paid by bank transfer are often not recognized.*
+- *Gambling (DKK) in the last third of the period was 3,1 times the first third.*
+- *On 12 days there were 3 or more gambling deposits on the same day.*
 
 Open on Confluence: whether gambling should be a flag of its own at all, which needs DPIA evidence that it predicts
 risk beyond the amount spent.

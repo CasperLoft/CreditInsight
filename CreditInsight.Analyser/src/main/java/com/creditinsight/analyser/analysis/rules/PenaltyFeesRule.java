@@ -35,8 +35,8 @@ public final class PenaltyFeesRule implements AnalysisRule {
             return List.of();
         }
         return List.of(new AnalysisFlag(CODE, explain(fees),
-                "Rule PENALTY_FEES: %d transactions categorized PENALTY_FEES ≥ %d. Threshold is provisional."
-                        .formatted(fees.size(), thresholds.penaltyFeeCount()),
+                "%d or more penalty fees in the period: %d.\nThis threshold is provisional."
+                        .formatted(thresholds.penaltyFeeCount(), fees.size()),
                 FlagSeverity.MEDIUM,
                 fees.stream().map(CategorizedTransaction::transactionId).toList()));
     }
@@ -47,7 +47,8 @@ public final class PenaltyFeesRule implements AnalysisRule {
         String amounts = totals.entrySet().stream()
                 .map(e -> Amounts.format(e.getValue(), e.getKey()))
                 .collect(Collectors.joining(", "));
-        return ("%d penalty fees in the period (reminder fees, overdraft interest, late-payment interest or returned "
-                + "payments), totalling %s.").formatted(fees.size(), amounts);
+        return ("%s in the period, totalling %s.\n"
+                + "Penalty fees are reminder fees, overdraft interest, late-payment interest and returned payments.")
+                .formatted(Amounts.plural(fees.size(), "penalty fee", "penalty fees"), amounts);
     }
 }

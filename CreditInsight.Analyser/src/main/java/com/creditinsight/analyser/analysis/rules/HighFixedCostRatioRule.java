@@ -5,7 +5,6 @@ import com.creditinsight.analyser.analysis.model.AnalysisFlag;
 import com.creditinsight.analyser.analysis.model.CategorizedTransaction;
 import com.creditinsight.analyser.analysis.model.FlagSeverity;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -30,15 +29,16 @@ public final class HighFixedCostRatioRule implements AnalysisRule {
                 .filter(b -> b.incomeMinor() > 0 && b.disposableMinor() >= 0)
                 .filter(b -> share(b.fixedMinor(), b.incomeMinor()) > thresholds.fixedCostSharePct())
                 .map(b -> {
-                    String share = String.format(Locale.ROOT, "%.1f%%", share(b.fixedMinor(), b.incomeMinor()));
+                    String share = Amounts.percent(share(b.fixedMinor(), b.incomeMinor()));
                     return new AnalysisFlag(CODE,
-                            "Fixed costs take %s of income: %s of %s %s, leaving %s for all other spending."
+                            ("Fixed costs such as rent, utilities and insurance take %s of income: about %s of %s %s.\n"
+                                    + "That leaves about %s %s for everything else.")
                                     .formatted(share, period.amount(b.fixedMinor(), b.currency()),
                                             period.amount(b.incomeMinor(), b.currency()), period.unit(),
-                                            period.amount(b.disposableMinor(), b.currency()))
+                                            period.amount(b.disposableMinor(), b.currency()), period.unit())
                                     + IncomeCaveat.explanation(b, thresholds, period),
-                            "Rule HIGH_FIXED_COST_RATIO: fixed costs %s of income > %s%% (%s). Threshold is provisional."
-                                    .formatted(share, num(thresholds.fixedCostSharePct()), b.currency())
+                            "Fixed costs are more than %s%% of income: %s (%s).\nThis threshold is provisional."
+                                    .formatted(Amounts.number(thresholds.fixedCostSharePct()), share, b.currency())
                                     + IncomeCaveat.reason(b, thresholds, FlagSeverity.MEDIUM),
                             IncomeCaveat.severity(b, thresholds, FlagSeverity.MEDIUM), NegativeDisposableRule.fixedCostIds(transactions, b));
                 })
@@ -47,9 +47,5 @@ public final class HighFixedCostRatioRule implements AnalysisRule {
 
     private static double share(long part, long whole) {
         return 100.0 * part / whole;
-    }
-
-    static String num(double value) {
-        return value == Math.rint(value) ? Long.toString((long) value) : String.format(Locale.ROOT, "%.1f", value);
     }
 }

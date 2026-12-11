@@ -26,8 +26,9 @@ public final class PossibleAccountTransferRule implements AnalysisRule {
 
     private AnalysisFlag createFlag(CategorizedTransaction transaction) {
         return new AnalysisFlag(CODE,
-                "The transaction description indicates a possible account transfer; review it.",
-                "Remittance information contains 'overførsel, konto nr' (case-insensitive).",
+                ("The description suggests a transfer between accounts, possibly the applicant's own.\n"
+                        + "Check whether it is income or only money moved between own accounts."),
+                "The description contains \"overførsel, konto nr\" (transfer, account number).",
                 FlagSeverity.MEDIUM, List.of(transaction.transactionId()));
     }
 }

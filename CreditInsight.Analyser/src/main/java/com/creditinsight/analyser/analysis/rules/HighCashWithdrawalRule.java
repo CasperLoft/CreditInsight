@@ -7,7 +7,6 @@ import com.creditinsight.analyser.analysis.model.Category;
 import com.creditinsight.analyser.analysis.model.FlagSeverity;
 import com.creditinsight.analyser.analysis.model.TransactionDirection;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -40,15 +39,15 @@ public final class HighCashWithdrawalRule implements AnalysisRule {
                     if (spending == 0 || 100.0 * cash / spending <= thresholds.cashSharePct()) {
                         return;
                     }
-                    String share = String.format(Locale.ROOT, "%.1f%%", 100.0 * cash / spending);
+                    String share = Amounts.percent(100.0 * cash / spending);
                     flags.accept(new AnalysisFlag(CODE,
-                            "Cash withdrawals take %s of spending: %s of %s %s, in %d withdrawal%s."
+                            ("%s of spending is taken out as cash: about %s of %s %s.\n"
+                                    + "%s in the period. Cash spending cannot be checked against categories.")
                                     .formatted(share, period.amount(cash, budget.currency()),
                                             period.amount(spending, budget.currency()), period.unit(),
-                                            withdrawals.size(), withdrawals.size() == 1 ? "" : "s"),
-                            "Rule HIGH_CASH_WITHDRAWAL: cash withdrawals %s of spending > %s%% (%s). Threshold is provisional."
-                                    .formatted(share, HighFixedCostRatioRule.num(thresholds.cashSharePct()),
-                                            budget.currency()),
+                                            Amounts.plural(withdrawals.size(), "cash withdrawal", "cash withdrawals")),
+                            "More than %s%% of spending is taken out as cash: %s (%s).\nThis threshold is provisional."
+                                    .formatted(Amounts.number(thresholds.cashSharePct()), share, budget.currency()),
                             FlagSeverity.LOW,
                             withdrawals.stream().map(CategorizedTransaction::transactionId).toList()));
                 })

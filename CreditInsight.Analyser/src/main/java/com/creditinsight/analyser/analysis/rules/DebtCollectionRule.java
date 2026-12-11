@@ -26,7 +26,7 @@ public final class DebtCollectionRule implements AnalysisRule {
             return List.of();
         }
         return List.of(new AnalysisFlag(CODE, explain(matches),
-                "Rule DEBT_COLLECTION: raised by any transaction categorized DEBT_COLLECTION.",
+                "Any payment to debt collection is rated high.",
                 FlagSeverity.HIGH,
                 matches.stream().map(CategorizedTransaction::transactionId).toList()));
     }
@@ -38,7 +38,7 @@ public final class DebtCollectionRule implements AnalysisRule {
         String amounts = totals.entrySet().stream()
                 .map(e -> Amounts.format(e.getValue(), e.getKey()))
                 .collect(Collectors.joining(", "));
-        return "%d transaction%s with debt collection (inkasso or Gældsstyrelsen) in the period, totalling %s."
-                .formatted(matches.size(), matches.size() == 1 ? "" : "s", amounts);
+        return "%s with debt collection (inkasso or Gældsstyrelsen) in the period, totalling %s."
+                .formatted(Amounts.plural(matches.size(), "transaction", "transactions"), amounts);
     }
 }
