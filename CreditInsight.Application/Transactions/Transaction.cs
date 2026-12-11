@@ -9,8 +9,8 @@ namespace CreditInsight.Application.Transactions;
 /// <param name="AmountMinor">Absolute amount in minor units of <paramref name="Currency"/>. The sign is in
 /// <paramref name="Direction"/>.</param>
 /// <param name="Counterparty">Name of the other party, when the provider supplies one.</param>
-/// <param name="MerchantCategoryCode">ISO 18245 merchant category code (four digits), when the bank supplies one.
-/// Usually present on card payments only.</param>
+/// <param name="MerchantCategoryCode">Four ASCII digits when valid, null when absent, or an empty string
+/// when supplied but invalid. The empty value preserves field presence without forwarding malformed text.</param>
 public sealed record Transaction(
     Guid TransactionId,
     string AccountId,

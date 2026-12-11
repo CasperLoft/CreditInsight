@@ -22,14 +22,18 @@ public sealed class SqlTransactionRepositoryTests : IAsyncLifetime
 
     public Task DisposeAsync() => _connection.DisposeAsync().AsTask();
 
-    [Fact]
-    public async Task Store_WritesOneRowPerTransactionWithItsProvenancePointer()
+    [Theory]
+    [InlineData("5411", "5411")]
+    [InlineData("0742", "0742")]
+    [InlineData("0000", "0000")]
+    [InlineData("", null)]
+    public async Task Store_WritesOneRowPerTransactionWithItsProvenancePointer(string inputMcc, string? storedMcc)
     {
         var analysisId = await StoreInputAsync();
         var full = new Transaction(
             Guid.NewGuid(), "account-1", "ref-1", 12345, "DKK", TransactionDirection.Debit,
             new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 3), "Shop",
-            ["Overførsel, konto nr. 12345678", "Synthetic"], "5411", new TransactionProvenance("account-1", 3, 7));
+            ["Overførsel, konto nr. 12345678", "Synthetic"], inputMcc, new TransactionProvenance("account-1", 3, 7));
         var sparse = new Transaction(
             Guid.NewGuid(), "account-2", null, 10, "EUR", TransactionDirection.Credit,
             null, null, null, null, [], null, new TransactionProvenance("account-2", 0, 0));
@@ -58,7 +62,7 @@ public sealed class SqlTransactionRepositoryTests : IAsyncLifetime
         Assert.Equal((new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 3)),
             (fullRow.BookingDate!.Value, fullRow.TransactionDate!.Value, fullRow.ValueDate!.Value));
         Assert.Equal("Shop", fullRow.Counterparty);
-        Assert.Equal("5411", fullRow.MerchantCategoryCode);
+        Assert.Equal(storedMcc, fullRow.MerchantCategoryCode);
         Assert.Equal("Overførsel, konto nr. 12345678\nSynthetic", fullRow.Description);
         Assert.Equal(("account-1", 3, 7), (fullRow.SourceAccountId, fullRow.SourcePageOrder, fullRow.SourceIndex));
     }

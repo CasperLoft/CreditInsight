@@ -50,8 +50,8 @@ var categorizer = builder.AddExecutable(
     .WithHttpEndpoint(port: categorizerPort, targetPort: categorizerPort, name: "grpc", isProxied: false)
     .WithEnvironment("SPRING_GRPC_SERVER_PORT", categorizerPort.ToString());
 
-analyser.WithEnvironment("CATEGORIZER_ADDRESS", categorizer.GetEndpoint("grpc"))
-    .WaitFor(categorizer);
+// The Analyser can still return totals and flags while the Categorizer is starting or unavailable.
+analyser.WithEnvironment("CATEGORIZER_ADDRESS", categorizer.GetEndpoint("grpc"));
 
 var api = builder.AddProject<Projects.CreditInsight_Api>("api")
     // Enable Banking redirects to this registered, local HTTPS callback URL.

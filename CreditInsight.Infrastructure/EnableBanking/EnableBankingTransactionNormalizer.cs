@@ -338,7 +338,6 @@ public sealed class EnableBankingTransactionNormalizer(ILogger<EnableBankingTran
             ? Shorten(name.GetString()!, TransactionColumnLimits.Counterparty)
             : null;
 
-    // The code is descriptive only, so a malformed value is dropped and logged rather than failing the analysis.
     private string? ReadMerchantCategoryCode(JsonElement node, TransactionProvenance provenance)
     {
         if (!node.TryGetProperty("merchant_category_code", out var value) || value.ValueKind == JsonValueKind.Null)
@@ -354,9 +353,10 @@ public sealed class EnableBankingTransactionNormalizer(ILogger<EnableBankingTran
         }
 
         logger.LogWarning(
-            "Ignored malformed merchant_category_code in account {AccountId}, page {PageOrder} index {Index}: expected four digits.",
+            "Malformed merchant_category_code in account {AccountId}, page {PageOrder} index {Index}: expected four ASCII digits.",
             provenance.AccountId, provenance.PageOrder, provenance.Index);
-        return null;
+        // Preserve presence so a supplied invalid value cannot become eligible for fallback.
+        return string.Empty;
     }
 
     // The counterparty is descriptive only, so an overlong name is cut rather than failing the analysis. A cut
