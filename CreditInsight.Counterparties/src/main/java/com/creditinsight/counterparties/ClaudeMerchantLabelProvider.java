@@ -26,7 +26,7 @@ final class ClaudeMerchantLabelProvider implements MerchantLabelProvider {
     private final String key;
     private final String model;
     private final Consumer<Usage> usageObserver;
-    static final String PROMPT_VERSION = "merchant-label-v1";
+    static final String PROMPT_VERSION = "merchant-label-v2";
     record Usage(int status, long inputTokens, long outputTokens) { }
 
     @Autowired
