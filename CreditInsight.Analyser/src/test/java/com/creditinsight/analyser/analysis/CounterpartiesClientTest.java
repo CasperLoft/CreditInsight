@@ -23,6 +23,7 @@ class CounterpartiesClientTest {
 
     @Test void joinsReorderedResultsAndRetainsMccAndUnknownStatus() {
         var client = new CounterpartiesClient(false, request -> {
+            assertThat(request.getAiFallbackEnabled()).isFalse();
             assertThat(request.getDescriptors(0).getText()).isEmpty();
             assertThat(request.getDescriptors(0).hasMerchantCategoryCode()).isTrue();
             assertThat(request.getDescriptors(1).hasMerchantCategoryCode()).isFalse();
@@ -40,6 +41,7 @@ class CounterpartiesClientTest {
 
     @Test void syntheticTextRequiresBothOptInsAndPresenceIsPreserved() {
         var client = new CounterpartiesClient(true, request -> {
+            assertThat(request.getAiFallbackEnabled()).isTrue();
             assertThat(request.getDescriptors(0).getText()).isEqualTo("Synthetic Shop");
             assertThat(request.getDescriptors(0).hasMerchantCategoryCode()).isTrue();
             assertThat(request.getDescriptors(0).getMerchantCategoryCode()).isEmpty();
@@ -47,6 +49,7 @@ class CounterpartiesClientTest {
         });
         assertThat(client.categorize(List.of(tx("a", "")), true).status()).isEqualTo(CategorizationStatus.CATEGORIZATION_STATUS_INCOMPLETE);
         var ordinary = new CounterpartiesClient(true, request -> {
+            assertThat(request.getAiFallbackEnabled()).isFalse();
             assertThat(request.getDescriptors(0).getText()).isEmpty();
             return CategorizeMerchantsResponse.newBuilder().addResults(result(request.getDescriptors(0))).setIncomplete(false).build();
         });

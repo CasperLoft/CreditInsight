@@ -31,6 +31,7 @@ class CounterpartiesSmokeTest {
                     .check(HealthCheckRequest.getDefaultInstance());
             assertThat(health.getStatus()).isEqualTo(ServingStatus.SERVING);
             var request = CategorizeMerchantsRequest.newBuilder()
+                    .setAiFallbackEnabled(true)
                     .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("grocer")
                             .setMerchantCategoryCode("5411"))
                     .addDescriptors(MerchantDescriptor.newBuilder().setDescriptorId("bank")

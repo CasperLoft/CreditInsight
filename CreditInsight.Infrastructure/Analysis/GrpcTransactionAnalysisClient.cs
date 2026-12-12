@@ -25,7 +25,7 @@ public sealed class GrpcTransactionAnalysisClient(
         try
         {
             response = await client.AnalyseTransactionsAsync(
-                AnalysisContractMapper.ToContract(analysisId, transactions),
+                AnalysisContractMapper.ToContract(analysisId, transactions, options.Value.AiFallbackEnabled),
                 deadline: clock.GetUtcNow().UtcDateTime.AddSeconds(options.Value.TimeoutSeconds),
                 cancellationToken: cancellationToken);
         }

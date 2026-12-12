@@ -38,7 +38,7 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
             }
             boolean validMcc = !descriptor.hasMerchantCategoryCode()
                     || descriptor.getMerchantCategoryCode().matches("[0-9]{4}");
-            if (validMcc && result.getMerchantLabel() == MerchantLabel.MERCHANT_LABEL_UNKNOWN) {
+            if (request.getAiFallbackEnabled() && validMcc && result.getMerchantLabel() == MerchantLabel.MERCHANT_LABEL_UNKNOWN) {
                 var sanitized = sanitize(descriptor.getText());
                 if (sanitized.isEmpty()) incomplete = true;
                 else eligible.computeIfAbsent(sanitized, ignored -> new ArrayList<>()).add(results.size());
@@ -100,7 +100,7 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
         for (var result : results) response.addResults(result);
         observer.onNext(response.setIncomplete(incomplete).build()); observer.onCompleted();
     }
-    // Synthetic input only: this is not a personal-data detector.
+    // This filter is not a personal-data detector.
     static String sanitize(String text) {
         if (text == null || text.length() > 256 || text.matches("(?is).*(https?://|www\\.|@).*")) return "";
         var out = new StringBuilder();

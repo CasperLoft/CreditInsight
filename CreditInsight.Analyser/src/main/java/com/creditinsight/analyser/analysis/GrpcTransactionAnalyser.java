@@ -34,7 +34,7 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
     @Override
     public AnalysisResult analyse(AnalysisRequest request) {
         List<Transaction> transactions = request.getTransactionsList().stream().map(GrpcTransactionAnalyser::toModel).toList();
-        var categorization = counterparties.categorize(transactions, request.getSyntheticMerchantData());
+        var categorization = counterparties.categorize(transactions, request.getAiFallbackEnabled());
         transactions = transactions.stream().map(t -> t.withMerchantCategory(categorization.categories().get(t.transactionId()))).toList();
         var result = coordinator.analyse(request.getAnalysisId(), transactions);
         var summary = AnalysisSummary.newBuilder().setTransactionCount(result.transactionCount());

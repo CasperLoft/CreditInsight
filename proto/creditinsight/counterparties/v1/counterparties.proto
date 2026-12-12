@@ -21,6 +21,8 @@ message MerchantDescriptor {
 
 message CategorizeMerchantsRequest {
   repeated MerchantDescriptor descriptors = 1;
+  // Explicitly enables merchant AI fallback. Defaults to false.
+  bool ai_fallback_enabled = 2;
 }
 
 // Provenance of Visa evidence or of a CreditInsight merchant label.
@@ -76,6 +78,6 @@ message MerchantCategory {
 
 message CategorizeMerchantsResponse {
   repeated MerchantCategory results = 1;
-  // Absent on older servers. True if any eligible fallback descriptor could not be resolved.
+  // Absent on older servers. True if an enabled fallback descriptor could not be resolved.
   optional bool incomplete = 2;
 }

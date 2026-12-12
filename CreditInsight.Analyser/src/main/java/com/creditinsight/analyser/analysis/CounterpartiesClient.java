@@ -13,19 +13,19 @@ import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Synchronous categorization boundary. Bank transaction text is never sent unless explicitly enabled for synthetic data. */
+/** Synchronous categorization boundary. Merchant text is sent only when fallback is enabled by both the server and the caller. */
 @Component
 final class CounterpartiesClient implements DisposableBean {
     private final ManagedChannel channel;
     private final CounterpartyServiceGrpc.CounterpartyServiceBlockingStub stub;
-    private final boolean syntheticAiEnabled;
+    private final boolean aiEnabled;
     private final Duration timeout;
     private final java.util.function.Function<CategorizeMerchantsRequest, CategorizeMerchantsResponse> call;
 
     @org.springframework.beans.factory.annotation.Autowired
     CounterpartiesClient(@Value("${counterparties.address:localhost:9091}") String address,
             @Value("${counterparties.timeout:PT12S}") Duration timeout,
-            @Value("${counterparties.synthetic-ai-enabled:false}") boolean syntheticAiEnabled) {
+            @Value("${counterparties.ai-enabled:false}") boolean aiEnabled) {
         if (timeout.isZero() || timeout.isNegative()) throw new IllegalArgumentException("counterparties.timeout must be positive");
         // Aspire supplies an http:// endpoint; standalone configuration may use host:port.
         String target = address.startsWith("http://") ? address.substring("http://".length()) : address;
@@ -33,22 +33,22 @@ final class CounterpartiesClient implements DisposableBean {
         this.channel = ManagedChannelBuilder.forTarget(target).usePlaintext().build();
         this.stub = CounterpartyServiceGrpc.newBlockingStub(channel);
         this.timeout = timeout;
-        this.syntheticAiEnabled = syntheticAiEnabled;
+        this.aiEnabled = aiEnabled;
         this.call = request -> stub.withDeadlineAfter(timeout.toMillis(), TimeUnit.MILLISECONDS).categorizeMerchants(request);
     }
 
-    CounterpartiesClient(boolean syntheticAiEnabled,
+    CounterpartiesClient(boolean aiEnabled,
             java.util.function.Function<CategorizeMerchantsRequest, CategorizeMerchantsResponse> call) {
         this.channel = null;
         this.stub = null;
         this.timeout = Duration.ofSeconds(12);
-        this.syntheticAiEnabled = syntheticAiEnabled;
+        this.aiEnabled = aiEnabled;
         this.call = call;
     }
 
     record Batch(Map<String, MerchantCategory> categories, CategorizationStatus status) {}
 
-    Batch categorize(List<Transaction> transactions, boolean syntheticData) {
+    Batch categorize(List<Transaction> transactions, boolean fallbackRequested) {
         var descriptors = new ArrayList<MerchantDescriptor>();
         var inputs = new LinkedHashMap<String, Transaction>();
         for (var transaction : transactions) {
@@ -57,13 +57,14 @@ final class CounterpartiesClient implements DisposableBean {
             var descriptor = MerchantDescriptor.newBuilder().setDescriptorId(transaction.transactionId());
             if (transaction.merchantCategoryCode() != null)
                 descriptor.setMerchantCategoryCode(transaction.merchantCategoryCode());
-            if (syntheticAiEnabled && syntheticData && transaction.counterparty() != null)
+            if (aiEnabled && fallbackRequested && transaction.counterparty() != null)
                 descriptor.setText(transaction.counterparty());
             descriptors.add(descriptor.build());
         }
         if (inputs.isEmpty()) return new Batch(Map.of(), CategorizationStatus.CATEGORIZATION_STATUS_COMPLETE);
         try {
-            var response = call.apply(CategorizeMerchantsRequest.newBuilder().addAllDescriptors(descriptors).build());
+            var response = call.apply(CategorizeMerchantsRequest.newBuilder().addAllDescriptors(descriptors)
+                    .setAiFallbackEnabled(aiEnabled && fallbackRequested).build());
             var results = new LinkedHashMap<String, MerchantCategory>();
             for (var result : response.getResultsList()) {
                 var original = inputs.get(result.getDescriptorId());

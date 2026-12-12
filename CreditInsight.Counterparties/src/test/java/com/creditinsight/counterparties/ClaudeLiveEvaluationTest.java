@@ -40,7 +40,7 @@ class ClaudeLiveEvaluationTest {
                 throw e;
             }
         };
-        var request = CategorizeMerchantsRequest.newBuilder();
+        var request = CategorizeMerchantsRequest.newBuilder().setAiFallbackEnabled(true);
         for (var c : dataset.cases()) {
             var descriptor = MerchantDescriptor.newBuilder().setDescriptorId(c.id()).setText(c.text());
             if (c.mcc() != null) descriptor.setMerchantCategoryCode(c.mcc());
