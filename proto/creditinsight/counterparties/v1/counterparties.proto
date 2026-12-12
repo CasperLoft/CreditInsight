@@ -76,7 +76,6 @@ message MerchantCategory {
 
 message CategorizeMerchantsResponse {
   repeated MerchantCategory results = 1;
-  // Absent on older servers. True if any omitted-MCC descriptor could not be resolved.
-  // Unknown labels for supplied MCCs do not make the batch incomplete.
+  // Absent on older servers. True if any eligible fallback descriptor could not be resolved.
   optional bool incomplete = 2;
 }

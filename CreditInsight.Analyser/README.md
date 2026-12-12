@@ -280,6 +280,6 @@ analysis request are required. The opt-in is an assertion by the caller, not a d
 it for real customer data. Only the counterparty is used as merchant text. An omitted MCC may be
 eligible for AI; a supplied MCC, including blank, invalid, unlisted, or unmapped values, never is.
 The .NET bank-data pipeline forwards valid MCCs, including leading zeroes. It omits missing and
-JSON `null` values and sends an empty MCC for supplied invalid values, keeping them out of AI fallback.
+JSON `null` values and sends an empty MCC for supplied invalid values, keeping them out of AI fallback. Valid unmapped MCCs are eligible for fallback when synthetic merchant text is available.
 SQL stores valid MCCs. The original invalid value stays in the raw input blob. Self-reported AI confidence
 is uncalibrated.

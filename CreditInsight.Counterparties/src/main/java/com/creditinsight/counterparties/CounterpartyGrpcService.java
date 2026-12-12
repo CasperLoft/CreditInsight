@@ -35,7 +35,10 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
                     result.setSource(CategorySource.CATEGORY_SOURCE_MCC).setVisaMccMatch(match.visaMatch()).setMerchantLabel(match.merchantLabel());
                     if (match.merchantLabel() != MerchantLabel.MERCHANT_LABEL_UNKNOWN) result.setMerchantLabelSource(CategorySource.CATEGORY_SOURCE_MCC);
                 });
-            } else {
+            }
+            boolean validMcc = !descriptor.hasMerchantCategoryCode()
+                    || descriptor.getMerchantCategoryCode().matches("[0-9]{4}");
+            if (validMcc && result.getMerchantLabel() == MerchantLabel.MERCHANT_LABEL_UNKNOWN) {
                 var sanitized = sanitize(descriptor.getText());
                 if (sanitized.isEmpty()) incomplete = true;
                 else eligible.computeIfAbsent(sanitized, ignored -> new ArrayList<>()).add(results.size());

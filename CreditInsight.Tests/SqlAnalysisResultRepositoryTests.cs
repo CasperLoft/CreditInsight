@@ -45,7 +45,12 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
                     "Remittance matched.",
                     FlagSeverity.Unknown,
                     [Guid.NewGuid(), Guid.NewGuid()])
-            ]);
+            ])
+        {
+            MerchantCategories = [new MerchantCategory(Guid.NewGuid(), "6012", "Mcc",
+                new VisaMccMatch("6012", "Financial Institutions", 83, "October 2026"),
+                "GroceryRetailer", "Ai", "Synthetic grocery merchant")]
+        };
 
         // Separate contexts, so the read comes from the database and not from tracked entities.
         await using (var context = new CreditInsightDbContext(_options))
@@ -62,6 +67,7 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
         Assert.Equal(result.Summary.TransactionCount, stored.Summary.TransactionCount);
         Assert.Equal(result.Summary.CurrencyTotals, stored.Summary.CurrencyTotals);
         Assert.Equal(result.Summary.Period, stored.Summary.Period);
+        Assert.Equal(result.MerchantCategories, stored.MerchantCategories);
         Assert.Equal(result.Flags.Count, stored.Flags.Count);
         for (var i = 0; i < result.Flags.Count; i++)
         {
