@@ -6,8 +6,8 @@ as a real card would be declined. Bills (essential=True) are always booked.
 """
 
 import json
+import argparse
 import random
-import sys
 import uuid
 from collections import defaultdict
 from datetime import date, timedelta
@@ -23,10 +23,31 @@ CODES = {
 
 
 def args(script_file: str, default_output: str):
-    """[END_DATE yyyy-mm-dd] [OUTPUT_PATH] from the command line."""
-    end = date.fromisoformat(sys.argv[1]) if len(sys.argv) > 1 else date.today()
-    out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(script_file).with_name(default_output)
-    return end, out
+    """Read the original positional arguments and an optional MCC variant."""
+    parser = argparse.ArgumentParser(description="Generate a Mock ASPSP persona.")
+    parser.add_argument("end_date", nargs="?", type=date.fromisoformat, default=date.today())
+    parser.add_argument("output_path", nargs="?", type=Path)
+    parser.add_argument("--mcc-variant", choices=("original", "mapped", "no-mcc", "unmapped", "unknown"),
+                        default="original")
+    options = parser.parse_args()
+    default_path = Path(script_file).with_name(default_output)
+    if options.mcc_variant != "original":
+        default_path = default_path.with_name(f"{default_path.stem}-{options.mcc_variant}{default_path.suffix}")
+    return options.end_date, options.output_path or default_path, options.mcc_variant
+
+
+def apply_mcc_variant(accounts, variant):
+    """Change only rendered MCCs, after transactions and balances have been simulated."""
+    if variant in ("original", "mapped"):
+        return
+    for account in accounts:
+        for transaction in account["transactions"]:
+            if transaction.get("merchant_category_code") is None:
+                continue
+            if variant == "no-mcc":
+                transaction.pop("merchant_category_code")
+            else:
+                transaction["merchant_category_code"] = "6012" if variant == "unmapped" else "0000"
 
 
 def iban(reg: str, account: str) -> str:
@@ -163,7 +184,7 @@ class Bank:
              "last_committed_transaction": None},
         ]
 
-    def write(self, out: Path):
+    def write(self, out: Path, mcc_variant="original"):
         accounts = []
         for key, a in self.accounts.items():
             bban = a["reg"] + a["no"]
@@ -190,6 +211,7 @@ class Bank:
                 "balances": self._balances(key),
                 "transactions": [self._render(key, e, i) for i, e in enumerate(self.booked[key])],
             })
+        apply_mcc_variant(accounts, mcc_variant)
         out.write_text(json.dumps({"accounts": accounts}, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"Wrote {out} ({self.start + timedelta(days=1)} .. {self.end})")
 

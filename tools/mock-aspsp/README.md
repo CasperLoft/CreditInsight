@@ -110,6 +110,38 @@ python tools/mock-aspsp/generate_dk_overspending.py [END_DATE yyyy-mm-dd] [OUTPU
 Without arguments, the end date is today and the file is written next to the script. Each script prints the
 figures for the last 90 days and per month. The generated JSON is not committed, because it goes out of date.
 
+Each generator also accepts `--mcc-variant`:
+
+| Variant | Treatment of transactions originally carrying an MCC |
+|---|---|
+| `original` | Keep their original MCCs. This is the default. |
+| `mapped` | Keep the original MCCs. The current personas have no unmapped codes that can be safely replaced with a more specific existing merchant label. |
+| `no-mcc` | Omit the MCC field, allowing merchant-text fallback. |
+| `unmapped` | Use `6012`, a Visa catalogue entry without an internal merchant label. |
+| `unknown` | Use `0000`, which is not listed in the pinned Visa catalogue. |
+
+`6012` describes financial institutions and is deliberately artificial for these transactions. `0000` is an
+artificial unlisted code. These variants test handling of MCC evidence and do not represent realistic bank
+classification. Transactions that originally have no MCC, such as transfers, remain unchanged. The mapped variant
+retains codes without an internal mapping rather than assigning a misleading label.
+
+For example, from the repository root:
+
+```sh
+python3 tools/mock-aspsp/generate_dk_gambling.py 2026-12-03 --mcc-variant no-mcc
+python3 tools/mock-aspsp/generate_dk_gambling.py 2026-12-03 --mcc-variant unmapped
+```
+
+Non-original variants add the variant name to the default filename. An explicit output path is used as supplied.
+Using the same persona and end date keeps the accounts, transactions, references and balances identical across
+variants apart from the MCC fields. Upload and analyse one variant at a time, then compare the transaction's
+merchant label, source and explanation, as well as unknown results, categorisation status and analysis flags.
+AI output can vary between runs. AI fallback must be enabled and configured as described in the
+[Counterparties README](../../CreditInsight.Counterparties/README.md).
+
+Run `python3 tools/mock-aspsp/test_mcc_variants.py` from the repository root to verify the generated variants and
+the pinned catalogue assumptions without contacting Enable Banking or Claude.
+
 Sofie, Mette and Henrik share `mockbank.py` (accounts, salary dates, booking with declined card payments, rendering).
 Mikkel's script predates it and is self-contained, so his file stays the same. A new persona is a short script on
 top of `mockbank.py`: give each account a two-letter ref code that is not used yet.

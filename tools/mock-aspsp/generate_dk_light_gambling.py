@@ -11,7 +11,7 @@ from datetime import date
 
 from mockbank import Bank, args, next_banking_day
 
-END, OUT = args(__file__, "mock-aspsp-dk-light-gambling.json")
+END, OUT, MCC_VARIANT = args(__file__, "mock-aspsp-dk-light-gambling.json")
 bank = Bank("Mette Andersen", END, seed=202)
 bank.account("main", "ML", "9570", "0047201163", "Lønkonto", "CACC", opening=7800.00)
 bank.account("savings", "MO", "9570", "0047201171", "Opsparingskonto", "SVGS", opening=24500.00)
@@ -73,5 +73,5 @@ for d in bank.days():
                  tag="gambling")
 
 bank.simulate()
-bank.write(OUT)
+bank.write(OUT, MCC_VARIANT)
 bank.summary("main")
