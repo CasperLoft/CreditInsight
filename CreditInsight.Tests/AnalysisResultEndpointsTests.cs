@@ -18,7 +18,12 @@ public sealed class AnalysisResultEndpointsTests
         await factory.AnalysisResults.StoreAsync(new TransactionAnalysisResult(id, AnalysisStatus.Completed,
             new AnalysisSummary(2, [new CurrencyTotal("DKK", 1200, 300, 900)],
                 new AnalysisPeriod(new DateOnly(2026, 9, 1), new DateOnly(2026, 11, 30))),
-            [new AnalysisFlag("RULE", "Explanation", "Reason", FlagSeverity.High, [transactionId])]), DateTimeOffset.UtcNow);
+            [new AnalysisFlag("RULE", "Explanation", "Reason", FlagSeverity.High, [transactionId])])
+        {
+            MerchantCategories = [new MerchantCategory(transactionId, "6012", "Mcc",
+                new VisaMccMatch("6012", "Financial Institutions", 83, "October 2026"),
+                "GroceryRetailer", "Ai", "Synthetic grocery merchant")]
+        }, DateTimeOffset.UtcNow);
         using var client = factory.CreateClient();
 
         using var json = JsonDocument.Parse(await client.GetStringAsync($"/api/analyses/{id}/result"));
@@ -38,6 +43,11 @@ public sealed class AnalysisResultEndpointsTests
         Assert.Equal("High", flag.GetProperty("severity").GetString());
         Assert.Equal(transactionId, Assert.Single(flag.GetProperty("transactionIds").EnumerateArray()).GetGuid());
         Assert.False(flag.TryGetProperty("transactionReferences", out _));
+        var category = Assert.Single(root.GetProperty("merchantCategories").EnumerateArray());
+        Assert.Equal(transactionId, category.GetProperty("transactionId").GetGuid());
+        Assert.Equal("6012", category.GetProperty("merchantCategoryCode").GetString());
+        Assert.Equal("Ai", category.GetProperty("merchantLabelSource").GetString());
+        Assert.Equal("Synthetic grocery merchant", category.GetProperty("explanation").GetString());
         Assert.False(root.TryGetProperty("rawProviderSessionJson", out _));
     }
 

@@ -50,7 +50,7 @@ var counterparties = builder.AddExecutable(
     .WithHttpEndpoint(port: counterpartiesPort, targetPort: counterpartiesPort, name: "grpc", isProxied: false)
     .WithEnvironment("SPRING_GRPC_SERVER_PORT", counterpartiesPort.ToString());
 
-// Claude is optional and receives only synthetic descriptors when explicitly enabled.
+// Claude is optional and receives sanitized merchant descriptors when fallback is enabled.
 // Do not make an unset secret or model a prerequisite for starting the application.
 if (!string.IsNullOrWhiteSpace(builder.Configuration["Parameters:anthropic-api-key"]))
 {
@@ -65,6 +65,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["Parameters:counterparties-
 
 // The Analyser can still return totals and flags while the Counterparties service is starting or unavailable.
 analyser.WithEnvironment("COUNTERPARTIES_ADDRESS", counterparties.GetEndpoint("grpc"));
+// Enable merchant AI for the local test stack.
+analyser.WithEnvironment("COUNTERPARTIES_AI_ENABLED", "true");
 
 var api = builder.AddProject<Projects.CreditInsight_Api>("api")
     // Enable Banking redirects to this registered, local HTTPS callback URL.
@@ -78,6 +80,7 @@ var api = builder.AddProject<Projects.CreditInsight_Api>("api")
     .WithReference(database)
     .WithReference(blobs)
     .WithEnvironment("AnalysisService__Address", analyser.GetEndpoint("grpc"))
+    .WithEnvironment("AnalysisService__AiFallbackEnabled", "true")
     .WaitFor(database)
     .WaitFor(blobs)
     .WaitFor(analyser);

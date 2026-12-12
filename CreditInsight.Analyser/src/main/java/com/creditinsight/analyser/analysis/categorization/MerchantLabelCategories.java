@@ -7,7 +7,7 @@ import com.creditinsight.counterparties.v1.MerchantLabel;
 import java.util.Optional;
 
 /**
- * Maps the Counterparties service's merchant label (from the Visa MCC lookup, or from AI for synthetic data) to a category.
+ * Maps the Counterparties service's merchant label (from the Visa MCC lookup or AI) to a category.
  * A label says what kind of business the merchant is, so it decides debits; of credits only gambling payouts are
  * categorized, because a credit from any other merchant may be a refund or something else. An unknown or missing
  * label gives no category, and the caller falls back to its own patterns.
