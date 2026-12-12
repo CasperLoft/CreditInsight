@@ -15,14 +15,12 @@ Upload the output in the Enable Banking control panel under Mock ASPSP > Upload 
 
 import json
 import random
-import sys
 import uuid
 from collections import defaultdict
 from datetime import date, timedelta
-from pathlib import Path
+from mockbank import apply_mcc_variant, args
 
-END = date.fromisoformat(sys.argv[1]) if len(sys.argv) > 1 else date.today()
-OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).with_name("mock-aspsp-dk-gambling.json")
+END, OUT, MCC_VARIANT = args(__file__, "mock-aspsp-dk-gambling.json")
 DAYS = 182
 START = END - timedelta(days=DAYS)
 rng = random.Random(20261203)
@@ -294,6 +292,7 @@ for key, a in ACCOUNTS.items():
         "transactions": [render(key, e, i) for i, e in enumerate(booked[key])],
     })
 
+apply_mcc_variant(accounts, MCC_VARIANT)
 OUT.write_text(json.dumps({"accounts": accounts}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 # ---------------------------------------------------------------- summary

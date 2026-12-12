@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from mockbank import Bank, args, next_banking_day
 
-END, OUT = args(__file__, "mock-aspsp-dk-baseline.json")
+END, OUT, MCC_VARIANT = args(__file__, "mock-aspsp-dk-baseline.json")
 bank = Bank("Sofie Nielsen", END, seed=101)
 bank.account("main", "SL", "9570", "0031884520", "Lønkonto", "CACC", opening=14500.00)
 bank.account("savings", "SO", "9570", "0031884538", "Opsparingskonto", "SVGS", opening=61000.00)
@@ -72,5 +72,5 @@ for offset in range(7):
                  mcc="5812")
 
 bank.simulate()
-bank.write(OUT)
+bank.write(OUT, MCC_VARIANT)
 bank.summary("main")
