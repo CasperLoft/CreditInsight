@@ -45,7 +45,8 @@ public sealed class BlobBackedAnalysisInputRepositoryTests : IAsyncLifetime
 
         // One row and one blob, named after the analysis ID.
         Assert.Equal(RawDataBlobKey.For(input.AnalysisId), Assert.Single(_blobs.Blobs.Keys));
-        Assert.Equal(input.AnalysisId, (await CreateContext().AnalysisInputs.SingleAsync()).AnalysisId);
+        var row = await CreateContext().AnalysisInputs.SingleAsync();
+        Assert.Equal((input.AnalysisId, "Sofie Nielsen"), (row.AnalysisId, row.AccountHolderName));
 
         Assert.NotNull(stored);
         Assert.Equal(input.AnalysisId, stored.AnalysisId);
@@ -251,7 +252,7 @@ public sealed class BlobBackedAnalysisInputRepositoryTests : IAsyncLifetime
         analysisId,
         "Enable Banking",
         "provider-session-1",
-        "{\"session_id\":\"provider-session-1\"}",
+        "{\"session_id\":\"provider-session-1\",\"accounts\":[{\"uid\":\"account-a\",\"name\":\"Sofie Nielsen\"}]}",
         RetrievedAtUtc,
         pages);
 

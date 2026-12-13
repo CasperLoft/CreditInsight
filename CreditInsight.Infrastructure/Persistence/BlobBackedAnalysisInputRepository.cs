@@ -51,6 +51,7 @@ public sealed class BlobBackedAnalysisInputRepository(
                 AnalysisId = analysisInput.AnalysisId,
                 ProviderName = analysisInput.ProviderName,
                 ProviderSessionId = analysisInput.ProviderSessionId,
+                AccountHolderName = AccountHolderName.FromSession(analysisInput.RawProviderSessionJson),
                 RetrievedAtUtc = analysisInput.RetrievedAtUtc,
                 // Hashed from the bytes that were uploaded, not re-serialized, so it matches the blob exactly.
                 RawDataSha256 = RawDataHash.Compute(content)
