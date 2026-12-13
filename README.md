@@ -8,13 +8,15 @@ The transaction analysis service is a separate Java 25 / Spring Boot gRPC servic
 ## Prerequisites
 - .NET SDK 10 (pinned in `global.json`)
 - Docker Desktop (or another Aspire-supported OCI container runtime)
-- JDK 25 for the analyser (the AppHost starts it through its Maven wrapper; see the [analyser README](CreditInsight.Analyser/README.md))
+- JDK 25 for the Java services (the AppHost starts them through their Maven wrappers; see the [analyser README](CreditInsight.Analyser/README.md))
 
 ## Local setup
 Secrets are per developer and live in user-secrets, never in git. The Aspire AppHost starts
 the local Microsoft SQL Server container and an Azurite (Azure Storage emulator) container, applies local
 migrations, starts the Java analyser on port 9090 and the API, and opens the Aspire dashboard. The API waits for the
 database, blob storage and the analyser.
+It also starts Counterparties on port 9091. Both Java services run Maven `clean` before startup to remove stale
+generated classes; this adds build time to each Aspire start.
 
 ```
 dotnet user-secrets set "Parameters:sql-password" "<a strong local SQL Server password>" --project CreditInsight.AppHost

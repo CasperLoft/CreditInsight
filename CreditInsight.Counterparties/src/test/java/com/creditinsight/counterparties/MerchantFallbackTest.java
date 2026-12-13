@@ -89,6 +89,19 @@ class MerchantFallbackTest {
             assertThat(result.getResults(1).getVisaMccMatch().getCode()).isEqualTo("6012");
         }
     }
+    @Test void largeRequestsAreSplitAndAFailedBatchDoesNotDiscardOtherResults() {
+        var items = new ArrayList<MerchantDescriptor>();
+        for (char c = 'a'; c <= 'q'; c++) items.add(item(String.valueOf(c), "merchant " + c).build());
+        var result = run((names, timeout) -> {
+            assertThat(names.size()).isLessThanOrEqualTo(8);
+            if (names.contains("merchant i")) throw new IllegalStateException("synthetic failure");
+            return names.stream().map(ignored -> good()).toList();
+        }, Duration.ofSeconds(2), items.toArray(MerchantDescriptor[]::new));
+        assertThat(result.getIncomplete()).isTrue();
+        assertThat(result.getResultsList().subList(0, 8)).allMatch(r -> r.getMerchantLabelSource() == CategorySource.CATEGORY_SOURCE_AI);
+        assertThat(result.getResultsList().subList(8, 16)).allMatch(r -> r.getMerchantLabelSource() == CategorySource.CATEGORY_SOURCE_UNKNOWN);
+        assertThat(result.getResults(16).getMerchantLabelSource()).isEqualTo(CategorySource.CATEGORY_SOURCE_AI);
+    }
     @Test void missingClaudeConfigurationPreservesMccAndMarksIncomplete() {
         var result = run(new ClaudeMerchantLabelProvider("", ""), Duration.ofSeconds(1),
                 item("mcc", "").setMerchantCategoryCode("5411").build(), item("ai", "synthetic shop").build());
