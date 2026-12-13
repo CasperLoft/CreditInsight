@@ -132,10 +132,13 @@ python3 tools/mock-aspsp/generate_dk_gambling.py 2026-12-03 --mcc-variant no-mcc
 python3 tools/mock-aspsp/generate_dk_gambling.py 2026-12-03 --mcc-variant unmapped
 ```
 
-Non-original variants add the variant name to the default filename. An explicit output path is used as supplied.
-Using the same persona and end date keeps the accounts, transactions, references and balances identical across
-variants apart from the MCC fields. Upload and analyse one variant at a time, then compare the transaction's
-merchant label, source and explanation, as well as unknown results, categorisation status and analysis flags.
+Non-original variants add the variant name to the default filename (an explicit output path is used as supplied) and
+to the holder and account names, so the Mock ASPSP consent page shows, for example, `Mikkel Sørensen [no-mcc]` and
+`Lønkonto [no-mcc]`. The original stays untagged. No analysis rule uses these names, so the tag does not change the
+flags; where CreditInsight shows the account holder name, the tag shows which variant an analysis used. Using the
+same persona and end date keeps the IBANs, transactions, references and balances identical across variants apart
+from the MCC fields. Upload and analyse one variant at a time, then compare the transaction's merchant label, source
+and explanation, as well as unknown results, categorisation status and analysis flags.
 AI output can vary between runs. AI fallback must be enabled and configured as described in the
 [Counterparties README](../../CreditInsight.Counterparties/README.md).
 

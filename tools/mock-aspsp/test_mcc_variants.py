@@ -43,6 +43,7 @@ class MccVariantsTest(unittest.TestCase):
                                check=True, capture_output=True, text=True)
                 original = json.loads(output.read_text())
                 self.assertTrue(original["accounts"])
+                self.assertTrue(all("[" not in a["info"]["name"] for a in original["accounts"]))
                 original_transactions = [t for a in original["accounts"] for t in a["transactions"]]
                 self.assertTrue(any(t.get("merchant_category_code") for t in original_transactions))
                 for variant in VARIANTS:
@@ -51,6 +52,10 @@ class MccVariantsTest(unittest.TestCase):
                                         "--mcc-variant", variant], check=True, capture_output=True, text=True)
                         actual = json.loads(output.read_text())
                         for actual_account, original_account in zip(actual["accounts"], original["accounts"], strict=True):
+                            for field in ("name", "product", "details"):
+                                self.assertEqual(f"{original_account['info'][field]} [{variant}]",
+                                                 actual_account["info"][field])
+                                actual_account["info"][field] = original_account["info"][field]
                             for transaction, reference in zip(actual_account["transactions"], original_account["transactions"], strict=True):
                                 code = reference.get("merchant_category_code")
                                 if code is not None:

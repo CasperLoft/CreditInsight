@@ -36,8 +36,22 @@ def args(script_file: str, default_output: str):
     return options.end_date, options.output_path or default_path, options.mcc_variant
 
 
+def variant_label(text: str, variant: str) -> str:
+    """The text shown on the Mock ASPSP consent page, tagged with the variant unless it is the original."""
+    return text if variant == "original" else f"{text} [{variant}]"
+
+
 def apply_mcc_variant(accounts, variant):
-    """Change only rendered MCCs, after transactions and balances have been simulated."""
+    """
+    Change only rendered MCCs, after transactions and balances have been simulated, and tag the holder and account
+    names with the variant so the variants can be told apart on the consent page. No analysis rule uses those names,
+    so the tag does not change the flags.
+    """
+    for account in accounts:
+        info = account["info"]
+        for field in ("name", "product", "details"):
+            if info.get(field):
+                info[field] = variant_label(info[field], variant)
     if variant in ("original", "mapped"):
         return
     for account in accounts:
