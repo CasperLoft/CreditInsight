@@ -15,39 +15,56 @@ class MerchantFallbackTest {
     private static MerchantDescriptor.Builder item(String id, String text) { return MerchantDescriptor.newBuilder().setDescriptorId(id).setText(text); }
     private static MerchantLabelProvider.Suggestion good() { return new MerchantLabelProvider.Suggestion("MERCHANT_LABEL_GROCERY_RETAILER", "high", "A grocery store"); }
     private CategorizeMerchantsResponse run(MerchantLabelProvider provider, Duration timeout, MerchantDescriptor... items) {
+        return run(true, provider, timeout, items);
+    }
+    private CategorizeMerchantsResponse run(boolean enabled, MerchantLabelProvider provider, Duration timeout, MerchantDescriptor... items) {
         var result = new AtomicReference<CategorizeMerchantsResponse>();
         new CounterpartyGrpcService(new MccCategoryLookup(), provider, timeout).categorizeMerchants(
-                CategorizeMerchantsRequest.newBuilder().addAllDescriptors(List.of(items)).build(), new StreamObserver<>() {
+                CategorizeMerchantsRequest.newBuilder().setAiFallbackEnabled(enabled).addAllDescriptors(List.of(items)).build(), new StreamObserver<>() {
                     public void onNext(CategorizeMerchantsResponse value) { result.set(value); }
                     public void onError(Throwable error) { throw new AssertionError(error); }
                     public void onCompleted() { }
                 });
         return result.get();
     }
-    @Test void mixedBatchSendsOnlySanitizedDeduplicatedOmittedMcc() {
+    @Test void disabledFallbackDoesNotCallProviderOrMarkUnknownItemsIncomplete() {
+        var result = run(false, (names, timeout) -> { throw new AssertionError("must not call"); }, Duration.ofSeconds(1),
+                item("mapped", "shop").setMerchantCategoryCode("5411").build(),
+                item("unmapped", "shop").setMerchantCategoryCode("6012").build(),
+                item("unlisted", "shop").setMerchantCategoryCode("0000").build(),
+                item("missing", "shop").build());
+        assertThat(result.getIncomplete()).isFalse();
+        assertThat(result.getResults(0).getMerchantLabelSource()).isEqualTo(CategorySource.CATEGORY_SOURCE_MCC);
+        assertThat(result.getResults(1).getVisaMccMatch().getCode()).isEqualTo("6012");
+        assertThat(result.getResultsList().subList(1, 4)).allMatch(r -> r.getMerchantLabel() == MerchantLabel.MERCHANT_LABEL_UNKNOWN);
+    }
+    @Test void mixedBatchSendsOnlySanitizedUnresolvedMerchants() {
         var seen = new AtomicReference<List<String>>();
-        var result = run((names, timeout) -> { seen.set(names); return List.of(good()); }, Duration.ofSeconds(1),
+        var result = run((names, timeout) -> { seen.set(names); return List.of(good(), good()); }, Duration.ofSeconds(1),
                 item("mcc", "do not send").setMerchantCategoryCode("5411").build(),
                 item("a", "  Fresh! SHOP 12345 ").build(), item("b", "fresh shop").build(),
                 item("blank", "secret").setMerchantCategoryCode("").build(),
                 item("bad", "secret").setMerchantCategoryCode("x").build(),
                 item("unlisted", "secret").setMerchantCategoryCode("0000").build(),
                 item("unmapped", "secret").setMerchantCategoryCode("6012").build());
-        assertThat(seen.get()).containsExactly("fresh shop");
+        assertThat(seen.get()).containsExactly("fresh shop", "secret");
         assertThat(result.hasIncomplete()).isTrue();
         assertThat(result.getIncomplete()).isFalse();
         assertThat(result.getResults(0).getMerchantLabelSource()).isEqualTo(CategorySource.CATEGORY_SOURCE_MCC);
         assertThat(result.getResults(1).getDescriptorId()).isEqualTo("a");
         assertThat(result.getResults(2).getDescriptorId()).isEqualTo("b");
-        for (int i : List.of(1, 2)) {
+        for (int i : List.of(1, 2, 5, 6)) {
             assertThat(result.getResults(i).getMerchantLabelSource()).isEqualTo(CategorySource.CATEGORY_SOURCE_AI);
             assertThat(result.getResults(i).getExplanation()).isEqualTo("A grocery store");
         }
-        for (int i : List.of(3, 4, 5, 6)) assertThat(result.getResults(i).getMerchantLabel()).isEqualTo(MerchantLabel.MERCHANT_LABEL_UNKNOWN);
+        for (int i : List.of(3, 4)) assertThat(result.getResults(i).getMerchantLabel()).isEqualTo(MerchantLabel.MERCHANT_LABEL_UNKNOWN);
+        assertThat(result.getResults(5).getMerchantCategoryCode()).isEqualTo("0000");
+        assertThat(result.getResults(6).getMerchantCategoryCode()).isEqualTo("6012");
+        assertThat(result.getResults(6).getVisaMccMatch().getTitle()).contains("Financial Institutions");
     }
     @Test void unsafeOrEmptyTextIsNotSent() {
         var result = run((names, timeout) -> { throw new AssertionError("must not call"); }, Duration.ofSeconds(1),
-                item("email", "person@example.com").build(), item("url", "https://example.com").build(),
+                item("email", "person@example.com").setMerchantCategoryCode("6012").build(), item("url", "https://example.com").build(),
                 item("digits", "12345").build(), item("long", "a".repeat(257)).build());
         assertThat(result.getIncomplete()).isTrue();
         assertThat(result.getResultsList()).allMatch(r -> r.getMerchantLabel() == MerchantLabel.MERCHANT_LABEL_UNKNOWN);
@@ -65,10 +82,11 @@ class MerchantFallbackTest {
     @Test void providerFailureAndTimeoutPreserveMcc() {
         for (MerchantLabelProvider provider : List.<MerchantLabelProvider>of((names, timeout) -> { throw new IllegalStateException("unavailable"); },
                 (names, timeout) -> { Thread.sleep(1000); return List.of(good()); })) {
-            var result = run(provider, Duration.ofMillis(20), item("mcc", "").setMerchantCategoryCode("5411").build(), item("ai", "shop").build());
+            var result = run(provider, Duration.ofMillis(20), item("mcc", "").setMerchantCategoryCode("5411").build(), item("ai", "shop").setMerchantCategoryCode("6012").build());
             assertThat(result.getIncomplete()).isTrue();
             assertThat(result.getResults(0).getMerchantLabel()).isEqualTo(MerchantLabel.MERCHANT_LABEL_GROCERY_RETAILER);
             assertThat(result.getResults(1).getMerchantLabel()).isEqualTo(MerchantLabel.MERCHANT_LABEL_UNKNOWN);
+            assertThat(result.getResults(1).getVisaMccMatch().getCode()).isEqualTo("6012");
         }
     }
     @Test void missingClaudeConfigurationPreservesMccAndMarksIncomplete() {

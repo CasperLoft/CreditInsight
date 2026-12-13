@@ -30,8 +30,10 @@ message AnalysisRequest {
   reserved 2, 3, 4;
   reserved "provider_name", "provider_session_json", "provider_response_pages";
   repeated Transaction transactions = 5;
-  // Explicit opt-in for synthetic data only. The server must also enable synthetic AI.
-  bool synthetic_merchant_data = 6;
+  reserved 6;
+  reserved "synthetic_merchant_data";
+  // Enables merchant AI fallback when the Analyser also enables it.
+  bool ai_fallback_enabled = 7;
 }
 
 // One bank transaction, normalized and provider-neutral.

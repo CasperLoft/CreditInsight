@@ -12,9 +12,10 @@ namespace CreditInsight.Infrastructure.Analysis;
 /// </summary>
 internal static class AnalysisContractMapper
 {
-    public static Proto.AnalysisRequest ToContract(Guid analysisId, IReadOnlyList<Transaction> transactions) => new()
+    public static Proto.AnalysisRequest ToContract(Guid analysisId, IReadOnlyList<Transaction> transactions, bool aiFallbackEnabled) => new()
     {
         AnalysisId = analysisId.ToString(),
+        AiFallbackEnabled = aiFallbackEnabled,
         Transactions = { transactions.Select(ToContract) }
     };
 

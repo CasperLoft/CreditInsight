@@ -283,12 +283,13 @@ Counterparties service response without `incomplete` also has unknown status. Wh
 analysis still completes and adds a `CATEGORIZATION_INCOMPLETE` flag, since gambling, debt collection and cash
 withdrawals by card may then be missing from the flags.
 
-AI is disabled by default at this boundary. Only explicitly synthetic test inputs may opt in: both
-`COUNTERPARTIES_SYNTHETIC_AI_ENABLED=true` on the Analyser and `synthetic_merchant_data=true` on the
-analysis request are required. The opt-in is an assertion by the caller, not a detector; never enable
-it for real customer data. Only the counterparty is used as merchant text. An omitted MCC may be
-eligible for AI; a supplied MCC, including blank, invalid, unlisted, or unmapped values, never is.
+AI fallback requires `COUNTERPARTIES_AI_ENABLED=true` on the Analyser and
+`ai_fallback_enabled=true` on the analysis request. The local Aspire stack enables both, and
+`AnalysisService:AiFallbackEnabled` controls the .NET request. Configure a Claude API key and model
+for provider calls. Only the counterparty is used as merchant text. An omitted or valid unmapped MCC
+may be eligible for AI; blank and malformed MCCs are excluded. When fallback is disabled, unknown
+labels do not by themselves make categorization incomplete.
 The .NET bank-data pipeline forwards valid MCCs, including leading zeroes. It omits missing and
-JSON `null` values and sends an empty MCC for supplied invalid values, keeping them out of AI fallback.
+JSON `null` values and sends an empty MCC for supplied invalid values, keeping them out of AI fallback. Valid unmapped MCCs are eligible for fallback when merchant text is available.
 SQL stores valid MCCs. The original invalid value stays in the raw input blob. Self-reported AI confidence
 is uncalibrated.

@@ -31,7 +31,7 @@ public sealed class GrpcTransactionAnalysisClientTests
 
         var request = Assert.IsType<Proto.AnalysisRequest>(invoker.Request);
         Assert.Equal(AnalysisId.ToString(), request.AnalysisId);
-        Assert.False(request.SyntheticMerchantData);
+        Assert.False(request.AiFallbackEnabled);
         Assert.Collection(request.Transactions,
             transaction =>
             {
@@ -67,6 +67,19 @@ public sealed class GrpcTransactionAnalysisClientTests
                 Assert.Empty(transaction.MerchantCategoryCode);
             });
         Assert.NotNull(invoker.Options.Deadline);
+    }
+
+    [Fact]
+    public async Task Analyse_EnablesAiFallbackWhenConfigured()
+    {
+        var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult { AnalysisId = AnalysisId.ToString() }));
+        var client = new GrpcTransactionAnalysisClient(
+            new Proto.TransactionAnalysisService.TransactionAnalysisServiceClient(invoker),
+            Options.Create(new AnalysisServiceOptions { AiFallbackEnabled = true }), TimeProvider.System);
+
+        await client.AnalyseAsync(AnalysisId, []);
+
+        Assert.True(Assert.IsType<Proto.AnalysisRequest>(invoker.Request).AiFallbackEnabled);
     }
 
     [Fact]

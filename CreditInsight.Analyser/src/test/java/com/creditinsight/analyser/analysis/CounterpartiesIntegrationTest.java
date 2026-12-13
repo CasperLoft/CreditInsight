@@ -16,7 +16,7 @@ class CounterpartiesIntegrationTest {
         try {
             var analyser = new GrpcTransactionAnalyser(new AnalysisCoordinator(new com.creditinsight.analyser.analysis.categorization.KeywordCategorizer(), List.of()), client);
             var response = analyser.analyse(AnalysisRequest.newBuilder().setAnalysisId("analysis")
-                    .setSyntheticMerchantData(true)
+                    .setAiFallbackEnabled(true)
                     .addTransactions(tx("known").setMerchantCategoryCode("7995"))
                     .addTransactions(tx("missing"))
                     .addTransactions(tx("unmapped").setMerchantCategoryCode("6012"))

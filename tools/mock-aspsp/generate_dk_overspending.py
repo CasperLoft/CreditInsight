@@ -12,7 +12,7 @@ from datetime import date
 
 from mockbank import Bank, args, last_banking_day, next_banking_day
 
-END, OUT = args(__file__, "mock-aspsp-dk-overspending.json")
+END, OUT, MCC_VARIANT = args(__file__, "mock-aspsp-dk-overspending.json")
 bank = Bank("Henrik Madsen", END, seed=303)
 bank.account("main", "HL", "9570", "0058830417", "Lønkonto", "CACC", opening=12000.00, credit_limit=15000.00)
 rng = bank.rng
@@ -81,5 +81,5 @@ for d in bank.days():
         bank.add(d, "main", "DBIT", rng.choice([100, 200, 350]), f"MobilePay {friend}", friend, code="transfer")
 
 bank.simulate()
-bank.write(OUT)
+bank.write(OUT, MCC_VARIANT)
 bank.summary("main")
