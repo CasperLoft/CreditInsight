@@ -1,4 +1,5 @@
 using CreditInsight.Application.Analysis;
+using CreditInsight.Application.OpenBanking;
 using CreditInsight.Application.Transactions;
 using CreditInsight.Infrastructure.RawData;
 using Microsoft.EntityFrameworkCore;
@@ -53,6 +54,7 @@ public sealed class CreditInsightDbContext(DbContextOptions<CreditInsightDbConte
             entity.HasKey(x => x.AnalysisId);
             entity.Property(x => x.ProviderName).HasMaxLength(100).IsRequired();
             entity.Property(x => x.ProviderSessionId).HasMaxLength(256);
+            entity.Property(x => x.AccountHolderName).HasMaxLength(AccountHolderName.MaxLength);
             entity.Property(x => x.RetrievedAtUtc).IsRequired();
             // SHA-256 of the blob as uploaded. Kept apart from the blob, so a changed blob is detected on read.
             entity.Property(x => x.RawDataSha256).HasMaxLength(RawDataHash.Length).IsFixedLength().IsRequired();
@@ -83,6 +85,7 @@ public sealed class AnalysisInputEntity
     public Guid AnalysisId { get; set; }
     public string ProviderName { get; set; } = null!;
     public string? ProviderSessionId { get; set; }
+    public string? AccountHolderName { get; set; }
     public DateTimeOffset RetrievedAtUtc { get; set; }
     public byte[] RawDataSha256 { get; set; } = null!;
 }

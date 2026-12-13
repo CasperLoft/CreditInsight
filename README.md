@@ -88,6 +88,7 @@ An example list response:
 [{
   "analysisId": "3f2b8c1e-1111-4222-8333-444444444444",
   "providerName": "Enable Banking",
+  "accountHolderName": "Sofie Nielsen",
   "retrievedAtUtc": "2026-12-10T09:14:03+00:00",
   "transactionCount": 42,
   "status": "Completed",
@@ -95,7 +96,9 @@ An example list response:
 }]
 ```
 
-`status` and `analysedAtUtc` are null while no result has been stored. Each transaction has the `transactionId` that
+`status` and `analysedAtUtc` are null while no result has been stored. `accountHolderName` is the `name` of the
+authorized accounts in the Enable Banking session, joined when they differ; it is null when the bank gave none and for
+analyses stored before it was kept. Each transaction has the `transactionId` that
 flags list in `transactionIds`, its amount in minor units with a `direction` of `Credit` or `Debit`, currency, dates,
 counterparty, `remittanceInformation` lines, merchant category code and its `provenance` in the raw data.
 

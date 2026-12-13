@@ -15,9 +15,9 @@ public sealed class AnalysisBrowsingEndpointsTests
     public async Task List_ReturnsOverviewsWithStringStatusAndDefaultTake()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
-        var finished = new AnalysisOverview(Guid.NewGuid(), "Enable Banking", DateTimeOffset.UnixEpoch.AddDays(2), 12,
+        var finished = new AnalysisOverview(Guid.NewGuid(), "Enable Banking", "Sofie Nielsen", DateTimeOffset.UnixEpoch.AddDays(2), 12,
             AnalysisStatus.Completed, DateTimeOffset.UnixEpoch.AddDays(3));
-        var pending = new AnalysisOverview(Guid.NewGuid(), "Enable Banking", DateTimeOffset.UnixEpoch, 0, null, null);
+        var pending = new AnalysisOverview(Guid.NewGuid(), "Enable Banking", null, DateTimeOffset.UnixEpoch, 0, null, null);
         factory.Catalog.Analyses.AddRange([finished, pending]);
         using var client = factory.CreateClient();
 
@@ -28,6 +28,8 @@ public sealed class AnalysisBrowsingEndpointsTests
         Assert.Equal(2, items.Count);
         Assert.Equal(finished.AnalysisId, items[0].GetProperty("analysisId").GetGuid());
         Assert.Equal("Enable Banking", items[0].GetProperty("providerName").GetString());
+        Assert.Equal("Sofie Nielsen", items[0].GetProperty("accountHolderName").GetString());
+        Assert.Equal(JsonValueKind.Null, items[1].GetProperty("accountHolderName").ValueKind);
         Assert.Equal(12, items[0].GetProperty("transactionCount").GetInt32());
         Assert.Equal("Completed", items[0].GetProperty("status").GetString());
         Assert.Equal(JsonValueKind.Null, items[1].GetProperty("status").ValueKind);

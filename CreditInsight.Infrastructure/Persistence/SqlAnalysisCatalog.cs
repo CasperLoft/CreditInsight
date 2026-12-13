@@ -18,6 +18,7 @@ public sealed class SqlAnalysisCatalog(CreditInsightDbContext dbContext) : IAnal
             .Select(input => new AnalysisOverview(
                 input.AnalysisId,
                 input.ProviderName,
+                input.AccountHolderName,
                 input.RetrievedAtUtc,
                 dbContext.Transactions.Count(transaction => transaction.AnalysisId == input.AnalysisId),
                 dbContext.AnalysisResults
