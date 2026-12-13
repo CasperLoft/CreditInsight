@@ -34,6 +34,19 @@ class ClaudeMerchantLabelProviderTest {
                 .containsExactly("MERCHANT_LABEL_GROCERY_RETAILER", "MERCHANT_LABEL_FOOD_SERVICE");
     }
 
+    @Test void acceptsThinkingBeforeTheSingleStructuredTextBlock() throws Exception {
+        var output = json.writeValueAsString(Map.of("results", List.of(entry("shop", "MERCHANT_LABEL_GROCERY_RETAILER"))));
+        var body = json.writeValueAsString(Map.of("stop_reason", "end_turn", "content", List.of(
+                Map.of("type", "thinking", "thinking", "ignored"),
+                Map.of("type", "redacted_thinking", "data", "ignored"),
+                Map.of("type", "text", "text", output))));
+        assertThat(provider.parseResponse(body, List.of("shop"))).extracting(ClaudeMerchantLabelProvider.Suggestion::label)
+                .containsExactly("MERCHANT_LABEL_GROCERY_RETAILER");
+        var ambiguous = json.writeValueAsString(Map.of("stop_reason", "end_turn", "content", List.of(
+                Map.of("type", "text", "text", output), Map.of("type", "text", "text", output))));
+        assertThatThrownBy(() -> provider.parseResponse(ambiguous, List.of("shop"))).isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test void rejectsMissingDuplicateOrUnexpectedMerchants() throws Exception {
         var shop = entry("shop", "MERCHANT_LABEL_GROCERY_RETAILER");
         var other = entry("other", "MERCHANT_LABEL_FOOD_SERVICE");

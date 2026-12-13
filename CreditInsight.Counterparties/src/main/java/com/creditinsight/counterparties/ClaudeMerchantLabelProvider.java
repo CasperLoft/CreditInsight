@@ -17,9 +17,11 @@ import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.slf4j.LoggerFactory;
 
 @Component
 final class ClaudeMerchantLabelProvider implements MerchantLabelProvider {
+    private static final org.slf4j.Logger log = LoggerFactory.getLogger(ClaudeMerchantLabelProvider.class);
     private final ObjectMapper json = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private final HttpClient http = HttpClient.newHttpClient();
@@ -65,6 +67,7 @@ final class ClaudeMerchantLabelProvider implements MerchantLabelProvider {
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
         // Plain JDK HTTP client: no SDK retry policy or automatic application retries.
         var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        log.info("Claude merchant classification returned HTTP {}", response.statusCode());
         if (response.statusCode() != 200) {
             usageObserver.accept(new Usage(response.statusCode(), -1, -1));
             throw new IllegalStateException("Claude request failed (HTTP " + response.statusCode() + ")");
@@ -77,28 +80,50 @@ final class ClaudeMerchantLabelProvider implements MerchantLabelProvider {
 
     List<Suggestion> parseResponse(String body, List<String> merchants) throws Exception {
         var envelope = json.readTree(body);
-        if (!"end_turn".equals(envelope.path("stop_reason").asText())
-                || !envelope.path("content").isArray() || envelope.path("content").size() != 1
-                || !"text".equals(envelope.path("content").get(0).path("type").asText()))
-            throw new IllegalArgumentException("Invalid or refused Claude response");
-        var output = json.readTree(envelope.path("content").get(0).path("text").asText());
+        if (!"end_turn".equals(envelope.path("stop_reason").asText()))
+            log.warn("Claude merchant classification did not finish normally (stop reason: {})",
+                    switch (envelope.path("stop_reason").asText()) {
+                        case "max_tokens" -> "max_tokens";
+                        case "refusal" -> "refusal";
+                        default -> "other";
+                    });
+        if (!"end_turn".equals(envelope.path("stop_reason").asText()) || !envelope.path("content").isArray())
+            throw invalid("invalid response envelope");
+        com.fasterxml.jackson.databind.JsonNode textBlock = null;
+        for (var block : envelope.path("content")) {
+            switch (block.path("type").asText()) {
+                case "thinking", "redacted_thinking" -> { }
+                case "text" -> {
+                    if (textBlock != null || !block.path("text").isTextual()) throw invalid("ambiguous text content");
+                    textBlock = block.path("text");
+                }
+                default -> throw invalid("unexpected content block");
+            }
+        }
+        if (textBlock == null) throw invalid("missing text content");
+        var output = json.readTree(textBlock.textValue());
         if (output == null || !output.isObject() || output.size() != 1 || !output.path("results").isArray())
-            throw new IllegalArgumentException("Invalid Claude output");
+            throw invalid("invalid output structure");
         var results = output.path("results");
-        if (results.size() != merchants.size()) throw new IllegalArgumentException("Incomplete Claude output");
+        if (results.size() != merchants.size()) throw invalid("incorrect result count");
         var expected = new java.util.HashSet<>(merchants);
-        if (expected.size() != merchants.size()) throw new IllegalArgumentException("Duplicate merchant input");
+        if (expected.size() != merchants.size()) throw invalid("duplicate input");
         var suggestions = new HashMap<String, Suggestion>();
         for (var entry : results) {
             if (!entry.isObject() || entry.size() != 4 || !entry.path("merchant").isTextual() || !entry.path("label").isTextual()
                     || !entry.path("confidence").isTextual() || !entry.path("explanation").isTextual())
-                throw new IllegalArgumentException("Invalid Claude output item");
+                throw invalid("invalid result structure");
             var merchant = entry.path("merchant").textValue();
             if (!expected.contains(merchant) || suggestions.putIfAbsent(merchant,
                     new Suggestion(entry.path("label").textValue(), entry.path("confidence").textValue(),
                             entry.path("explanation").textValue())) != null)
-                throw new IllegalArgumentException("Unknown or duplicate Claude merchant");
+                throw invalid("unexpected or duplicate merchant");
         }
         return merchants.stream().map(suggestions::get).toList();
+    }
+
+    private static IllegalArgumentException invalid(String reason) {
+        log.warn("Claude response validation failed: {}", reason);
+        return new IllegalArgumentException("Invalid Claude response");
     }
 }

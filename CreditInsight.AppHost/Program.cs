@@ -35,6 +35,7 @@ var analyser = builder.AddExecutable(
         Path.Combine(analyserDirectory, OperatingSystem.IsWindows() ? "mvnw.cmd" : "mvnw"),
         analyserDirectory,
         "-q",
+        "clean",
         "spring-boot:run")
     .WithHttpEndpoint(port: analyserPort, targetPort: analyserPort, name: "grpc", isProxied: false)
     .WithEnvironment("SPRING_GRPC_SERVER_PORT", analyserPort.ToString());
@@ -46,6 +47,7 @@ var counterparties = builder.AddExecutable(
         Path.Combine(counterpartiesDirectory, OperatingSystem.IsWindows() ? "mvnw.cmd" : "mvnw"),
         counterpartiesDirectory,
         "-q",
+        "clean",
         "spring-boot:run")
     .WithHttpEndpoint(port: counterpartiesPort, targetPort: counterpartiesPort, name: "grpc", isProxied: false)
     .WithEnvironment("SPRING_GRPC_SERVER_PORT", counterpartiesPort.ToString());
