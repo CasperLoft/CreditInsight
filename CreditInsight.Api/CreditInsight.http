@@ -6,6 +6,17 @@
 GET {{CreditInsight_HostAddress}}/api/analyses/{{AnalysisId}}/result
 Accept: application/json
 
+### Development only: list stored analyses, most recently retrieved first. take allows 1 to 200 (default 50).
+GET {{CreditInsight_HostAddress}}/api/analyses?take=50
+Accept: application/json
+
+### Development only: the analysis's stored transactions in raw-data order. Flags refer to them by transactionId.
+GET {{CreditInsight_HostAddress}}/api/analyses/{{AnalysisId}}/transactions
+Accept: application/json
+
+### Development only: delete the analysis with its result, transactions and raw data blob. Cannot be undone.
+DELETE {{CreditInsight_HostAddress}}/api/analyses/{{AnalysisId}}
+
 ### Development only: index of the stored Enable Banking responses of an analysis, with a link to each one.
 GET {{CreditInsight_HostAddress}}/dev/analyses/{{AnalysisId}}/raw
 Accept: application/json

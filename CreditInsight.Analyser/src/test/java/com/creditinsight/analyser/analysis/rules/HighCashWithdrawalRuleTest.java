@@ -35,9 +35,10 @@ class HighCashWithdrawalRuleTest {
             assertThat(flag.transactionIds()).containsExactly(first, second);
             // 6,000 of 32,000 DKK over 90 days: 18.75%, about 2029 of 10822 DKK a month.
             assertThat(flag.explanation()).isEqualTo(
-                    "Cash withdrawals take 18.8% of spending: 2029 DKK of 10822 DKK per month, in 2 withdrawals.");
-            assertThat(flag.reason()).isEqualTo("Rule HIGH_CASH_WITHDRAWAL: cash withdrawals 18.8% of spending > 15% "
-                    + "(DKK). Threshold is provisional.");
+                    "18,8% of spending is taken out as cash: about 2.029 DKK of 10.822 DKK a month.\n"
+                            + "2 cash withdrawals in the period. Cash spending cannot be checked against categories.");
+            assertThat(flag.reason()).isEqualTo("More than 15% of spending is taken out as cash: 18,8% (DKK).\n"
+                    + "This threshold is provisional.");
         });
     }
 
@@ -57,7 +58,7 @@ class HighCashWithdrawalRuleTest {
         add(Category.CASH_WITHDRAWAL, TransactionDirection.DEBIT, 200_000, "DKK", 89);
 
         assertThat(rule.evaluate(transactions)).extracting(AnalysisFlag::explanation)
-                .singleElement().asString().startsWith("Cash withdrawals take 20.0% of spending:");
+                .singleElement().asString().startsWith("20,0% of spending is taken out as cash:");
     }
 
     @Test
@@ -69,7 +70,7 @@ class HighCashWithdrawalRuleTest {
 
         assertThat(rule.evaluate(transactions)).singleElement().satisfies(flag -> {
             assertThat(flag.transactionIds()).containsExactly(euros);
-            assertThat(flag.reason()).contains("50.0% of spending").contains("(EUR)");
+            assertThat(flag.reason()).contains("50,0%").contains("(EUR)");
         });
     }
 

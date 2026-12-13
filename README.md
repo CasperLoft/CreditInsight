@@ -55,15 +55,54 @@ An example `200 OK` response:
     "period": { "start": "2026-11-03", "end": "2026-11-03" }
   },
   "flags": [{
-    "ruleId": "POSSIBLE_ACCOUNT_TRANSFER", "explanation": "Possible transfer.", "reason": "Matched transaction.",
-    "severity": "High", "transactionIds": ["6f1c2b9a-0d3e-5a47-8b21-9c4e7d5f1a30"]
+    "ruleId": "POSSIBLE_ACCOUNT_TRANSFER",
+    "explanation": "The description suggests a transfer between accounts, possibly the applicant's own.\nCheck whether it is income or only money moved between own accounts.",
+    "reason": "The description contains \"overførsel, konto nr\" (transfer, account number).",
+    "severity": "Medium", "transactionIds": ["6f1c2b9a-0d3e-5a47-8b21-9c4e7d5f1a30"]
   }]
 }
 ```
 
+Explanations and reasons are written for the employee who assesses the guarantee: one fact or criterion per line,
+separated by `\n`, with amounts and figures in Danish style (`12.677 DKK`, `52,9%`). See
+[Flags](CreditInsight.Analyser/README.md#flags) in the analyser README.
+
 Status and severity are strings. A missing result returns `404`, whether the analysis ID is unknown or its result
 has not been stored yet. A read failure returns a generic `500` problem response. Raw provider responses are not
 included. The endpoint is also described in `/openapi/v1.json` in Development.
+
+### Browse and delete analyses
+
+In Development the API can also list stored analyses, show the transactions that flags refer to, and delete an
+analysis. Like the result endpoint, these are unauthenticated and not mapped outside Development.
+
+| Request | Returns |
+|---|---|
+| `GET /api/analyses?take=50` | Stored analyses, most recently retrieved first. `take` defaults to 50 and allows 1 to 200; other values get `400` |
+| `GET /api/analyses/{analysisId}/transactions` | The analysis's normalized transactions in raw-data order (account, page, index). An unknown analysis gets `404`; one without transactions gets an empty list |
+| `DELETE /api/analyses/{analysisId}` | `204` after deleting the analysis, its result, its transactions and its raw data blob. An unknown analysis gets `404` |
+
+An example list response:
+
+```json
+[{
+  "analysisId": "3f2b8c1e-1111-4222-8333-444444444444",
+  "providerName": "Enable Banking",
+  "retrievedAtUtc": "2026-12-10T09:14:03+00:00",
+  "transactionCount": 42,
+  "status": "Completed",
+  "analysedAtUtc": "2026-12-10T09:14:05+00:00"
+}]
+```
+
+`status` and `analysedAtUtc` are null while no result has been stored. Each transaction has the `transactionId` that
+flags list in `transactionIds`, its amount in minor units with a `direction` of `Credit` or `Debit`, currency, dates,
+counterparty, `remittanceInformation` lines, merchant category code and its `provenance` in the raw data.
+
+Delete removes the database rows first and the blob last, so a row never points to a missing blob. If the blob cannot
+be deleted, the request gets a generic `500` problem response, the rows stay deleted, and the orphan cleanup removes
+the blob later. Failures in any of these endpoints return a generic `500` problem response without internal details.
+Example requests are in `CreditInsight.Api/CreditInsight.http`.
 
 ### Read stored raw data
 
@@ -89,6 +128,9 @@ The SQL Server and Azurite data volumes survive AppHost restarts. To remove all 
 AppHost and delete the Docker volumes whose names end in `-sql-data` and `-storage-data` (listed by
 `docker volume ls`). Delete both together: an analysis row without its blob cannot be read.
 This is destructive and cannot be undone.
+
+To remove a single analysis instead, use `DELETE /api/analyses/{analysisId}` (see
+[Browse and delete analyses](#browse-and-delete-analyses)). That cannot be undone either.
 
 Microsoft SQL Server's Linux container is x64-only. On Apple Silicon it runs under unsupported
 emulation; use an Azure SQL connection string through user-secrets if that proves unreliable.

@@ -25,7 +25,7 @@ class PossibleAccountTransferRuleTest {
 
         assertThat(flags).hasSize(2);
         assertThat(flags.get(0).code()).isEqualTo("POSSIBLE_ACCOUNT_TRANSFER");
-        assertThat(flags.get(0).explanation()).contains("possible account transfer");
+        assertThat(flags.get(0).explanation()).contains("transfer between accounts");
         assertThat(flags.get(0).reason()).contains("overførsel, konto nr");
         assertThat(flags.get(0).severity()).isEqualTo(FlagSeverity.MEDIUM);
         assertThat(flags.get(0).transactionIds()).containsExactly("tx-1");

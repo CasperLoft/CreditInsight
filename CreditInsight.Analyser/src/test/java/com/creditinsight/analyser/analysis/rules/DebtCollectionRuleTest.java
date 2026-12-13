@@ -25,8 +25,8 @@ class DebtCollectionRuleTest {
             assertThat(flag.code()).isEqualTo("DEBT_COLLECTION");
             assertThat(flag.severity()).isEqualTo(FlagSeverity.HIGH);
             assertThat(flag.transactionIds()).containsExactly("tx-1", "tx-3");
-            assertThat(flag.explanation()).contains("2 transactions").contains("1750.50 DKK");
-            assertThat(flag.reason()).contains("DEBT_COLLECTION");
+            assertThat(flag.explanation()).contains("2 transactions").contains("1.750,50 DKK");
+            assertThat(flag.reason()).contains("debt collection");
         });
     }
 
@@ -37,7 +37,7 @@ class DebtCollectionRuleTest {
                 transaction("tx-2", Category.DEBT_COLLECTION, 20_000, "DKK")));
 
         assertThat(flags).singleElement().satisfies(flag -> {
-            assertThat(flag.explanation()).contains("200.00 DKK, 100.00 SEK");
+            assertThat(flag.explanation()).contains("200,00 DKK, 100,00 SEK");
         });
         assertThat(rule.evaluate(List.of(transaction("tx-1", Category.DEBT_COLLECTION, 500, "DKK"))).get(0)
                 .explanation()).contains("1 transaction with");

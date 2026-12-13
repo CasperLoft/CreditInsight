@@ -46,10 +46,10 @@ class GamblingRuleTest {
         assertThat(flag.transactionIds()).containsExactly(first, won, second);
         // 300 DKK over 90 days is 101 DKK a month; 300 of 75,000 DKK income is 0.4%.
         assertThat(flag.explanation())
-                .contains("101 DKK per month on average (0.4% of income)")
-                .contains("on 2 days")
-                .contains("Net over the period: loss of 250 DKK.");
-        assertThat(flag.reason()).contains("Severity LOW").contains("below the medium thresholds");
+                .contains("Spends about 101 DKK a month on gambling, which is 0,4% of income.")
+                .contains("on 2 different days")
+                .contains("Lost 250 DKK overall");
+        assertThat(flag.reason()).contains("below the levels for a medium rating");
     }
 
     @Test
@@ -63,7 +63,7 @@ class GamblingRuleTest {
         AnalysisFlag flag = single();
 
         assertThat(flag.severity()).isEqualTo(FlagSeverity.MEDIUM);
-        assertThat(flag.reason()).contains("share of income 6.0% ≥ 5% (DKK)");
+        assertThat(flag.reason()).contains("5% or more of income goes to gambling: 6,0% (DKK).");
     }
 
     @Test
@@ -77,7 +77,7 @@ class GamblingRuleTest {
         AnalysisFlag flag = single();
 
         assertThat(flag.severity()).isEqualTo(FlagSeverity.MEDIUM);
-        assertThat(flag.reason()).contains("6.1 gambling days per month ≥ 5");
+        assertThat(flag.reason()).contains("Gambles on 5 or more days a month: 6,1 days on average.");
     }
 
     @Test
@@ -88,7 +88,7 @@ class GamblingRuleTest {
         AnalysisFlag flag = single();
 
         assertThat(flag.severity()).isEqualTo(FlagSeverity.HIGH);
-        assertThat(flag.reason()).contains("share of income 16.0% ≥ 15% (DKK)");
+        assertThat(flag.reason()).contains("15% or more of income goes to gambling: 16,0% (DKK).");
     }
 
     @Test
@@ -104,8 +104,9 @@ class GamblingRuleTest {
 
         assertThat(flag.severity()).isEqualTo(FlagSeverity.HIGH);
         // An UNKNOWN credit is never income, so the share is not available.
-        assertThat(flag.explanation()).contains("(no categorized income)").contains("3 days had 3 or more deposits.");
-        assertThat(flag.reason()).contains("3 days with 3 or more deposits ≥ 3");
+        assertThat(flag.explanation()).contains("No income was recognized, so the share of income is unknown.")
+                .contains("On 3 days there were 3 or more gambling deposits on the same day.");
+        assertThat(flag.reason()).contains("3 or more days with 3 or more deposits on the same day: 3 days.");
     }
 
     @Test
@@ -114,7 +115,7 @@ class GamblingRuleTest {
         add(Category.GAMBLING, TransactionDirection.DEBIT, 10_000, "DKK", 70);
         AnalysisFlag low = single();
         assertThat(low.severity()).isEqualTo(FlagSeverity.LOW);
-        assertThat(low.explanation()).contains("DKK spending started after the first third of the period.");
+        assertThat(low.explanation()).contains("Gambling (DKK) started after the first third of the period.");
 
         // 1,000 DKK in the first third, 4,000 DKK in the last: 6.7% of income and a 4x trend.
         add(Category.GAMBLING, TransactionDirection.DEBIT, 100_000, "DKK", 10);
@@ -122,8 +123,8 @@ class GamblingRuleTest {
         AnalysisFlag high = single();
 
         assertThat(high.severity()).isEqualTo(FlagSeverity.HIGH);
-        assertThat(high.explanation()).contains("DKK spending changed 4.0× from the first to the last third");
-        assertThat(high.reason()).contains("trend 4.0× ≥ 2× (DKK)");
+        assertThat(high.explanation()).contains("Gambling (DKK) in the last third of the period was 4,0 times the first third.");
+        assertThat(high.reason()).contains("was 2 times the first third or more: 4,0 times (DKK).");
     }
 
     @Test
@@ -136,10 +137,10 @@ class GamblingRuleTest {
         AnalysisFlag flag = single();
 
         assertThat(flag.severity()).isEqualTo(FlagSeverity.HIGH);
-        assertThat(flag.explanation()).contains("(0.1% of income); ").contains("(20.0% of income)")
-                .contains("Net over the period: 100 DKK staked, no winnings identified, "
-                        + "2000 SEK staked, no winnings identified.");
-        assertThat(flag.reason()).contains("share of income 20.0% ≥ 15% (SEK)").doesNotContain("(DKK)");
+        assertThat(flag.explanation()).contains("which is 0,1% of income.").contains("which is 20,0% of income.")
+                .contains("Staked 100 DKK in total. No winnings were identified")
+                .contains("Staked 2.000 SEK in total. No winnings were identified");
+        assertThat(flag.reason()).contains("15% or more of income goes to gambling: 20,0% (SEK).").doesNotContain("(DKK)");
     }
 
     @Test
@@ -152,8 +153,8 @@ class GamblingRuleTest {
 
         // 15,000 of 75,000 DKK recognized income is 20%, High on its own; 10,000 DKK more came in unrecognized.
         assertThat(flag.severity()).isEqualTo(FlagSeverity.LOW);
-        assertThat(flag.explanation()).contains("(20.0% of recognized income; income may be incomplete)");
-        assertThat(flag.reason()).contains("Share of income not used (DKK)");
+        assertThat(flag.explanation()).contains("which is 20,0% of recognized income.");
+        assertThat(flag.reason()).contains("Share of income not used for the rating (DKK)");
     }
 
     @Test
@@ -167,7 +168,7 @@ class GamblingRuleTest {
 
         assertThat(flags).singleElement().satisfies(flag -> {
             assertThat(flag.severity()).isEqualTo(FlagSeverity.LOW);
-            assertThat(flag.reason()).doesNotContain("10.1 gambling days per month");
+            assertThat(flag.reason()).doesNotContain("Gambles on");
         });
     }
 

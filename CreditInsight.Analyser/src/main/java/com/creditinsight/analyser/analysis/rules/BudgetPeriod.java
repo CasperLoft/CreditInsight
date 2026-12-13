@@ -34,8 +34,8 @@ final class BudgetPeriod {
         return Amounts.formatWhole(value, currency);
     }
 
-    /** {@code per month} or {@code over the period}. */
+    /** {@code a month} or {@code over the period}. */
     String unit() {
-        return days == 0 ? "over the period" : "per month";
+        return days == 0 ? "over the period" : "a month";
     }
 }

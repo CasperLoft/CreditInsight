@@ -26,6 +26,7 @@ public sealed class BlobBackedAnalysisInputRepository(
 {
     private const string StoreFailed = "The analysis input could not be stored.";
     private const string ReadFailed = "The analysis input could not be read.";
+    private const string DeleteFailed = "The analysis could not be deleted.";
 
     public async Task StoreAsync(AnalysisInput analysisInput, CancellationToken cancellationToken = default)
     {
@@ -105,6 +106,48 @@ public sealed class BlobBackedAnalysisInputRepository(
         {
             throw new AnalysisInputPersistenceException(ReadFailed, exception);
         }
+    }
+
+    /// <remarks>
+    /// The row goes first, so a row never points to a missing blob; the database cascades it to the result and the
+    /// transactions. If the blob then cannot be deleted, the caller is told, and orphan cleanup removes it later.
+    /// </remarks>
+    public async Task<bool> DeleteAsync(Guid analysisId, CancellationToken cancellationToken = default)
+    {
+        int deletedRows;
+        try
+        {
+            deletedRows = await dbContext.AnalysisInputs
+                .Where(x => x.AnalysisId == analysisId)
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+        catch (DbException exception)
+        {
+            throw new AnalysisInputPersistenceException(DeleteFailed, exception);
+        }
+
+        if (deletedRows == 0)
+        {
+            return false;
+        }
+
+        var blobKey = RawDataBlobKey.For(analysisId);
+        try
+        {
+            await rawData.DeleteIfExistsAsync(blobKey, CancellationToken.None);
+        }
+        catch (RequestFailedException exception)
+        {
+            logger.LogError(
+                exception,
+                "Deleted analysis {AnalysisId}, but its raw data blob {BlobKey} could not be deleted; orphan cleanup must remove it.",
+                analysisId,
+                blobKey);
+            throw new AnalysisInputPersistenceException($"{DeleteFailed} Its raw data is removed by a later cleanup.", exception);
+        }
+
+        logger.LogInformation("Deleted analysis {AnalysisId} and its raw data blob.", analysisId);
+        return true;
     }
 
     private async Task DeleteOrphanAsync(string blobKey)

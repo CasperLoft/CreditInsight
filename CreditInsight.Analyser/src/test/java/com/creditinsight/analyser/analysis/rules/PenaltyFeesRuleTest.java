@@ -28,10 +28,9 @@ class PenaltyFeesRuleTest {
             assertThat(flag.code()).isEqualTo("PENALTY_FEES");
             assertThat(flag.severity()).isEqualTo(FlagSeverity.MEDIUM);
             assertThat(flag.transactionIds()).containsExactly(first, second, third);
-            assertThat(flag.explanation()).isEqualTo("3 penalty fees in the period (reminder fees, overdraft "
-                    + "interest, late-payment interest or returned payments), totalling 395.86 DKK.");
-            assertThat(flag.reason()).isEqualTo(
-                    "Rule PENALTY_FEES: 3 transactions categorized PENALTY_FEES ≥ 3. Threshold is provisional.");
+            assertThat(flag.explanation()).isEqualTo("3 penalty fees in the period, totalling 395,86 DKK.\n"
+                    + "Penalty fees are reminder fees, overdraft interest, late-payment interest and returned payments.");
+            assertThat(flag.reason()).isEqualTo("3 or more penalty fees in the period: 3.\nThis threshold is provisional.");
         });
     }
 
@@ -59,7 +58,7 @@ class PenaltyFeesRuleTest {
         add(Category.PENALTY_FEES, TransactionDirection.DEBIT, 10_000, "DKK");
 
         assertThat(rule.evaluate(transactions)).extracting(AnalysisFlag::explanation).singleElement().asString()
-                .endsWith("totalling 200.00 DKK, 15.00 EUR.");
+                .contains("totalling 200,00 DKK, 15,00 EUR.\n");
     }
 
     private String add(Category category, TransactionDirection direction, long amountMinor, String currency) {

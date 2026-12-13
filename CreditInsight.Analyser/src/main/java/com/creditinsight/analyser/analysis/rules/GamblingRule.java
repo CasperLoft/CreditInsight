@@ -87,26 +87,30 @@ public final class GamblingRule implements AnalysisRule {
                 continue;
             }
             if (f.sharePct() >= thresholds.shareHighPct()) {
-                high.add("share of income %s ≥ %s%% (%s)".formatted(pct(f.sharePct()), num(thresholds.shareHighPct()),
-                        f.currency()));
+                high.add("%s%% or more of income goes to gambling: %s (%s).".formatted(
+                        Amounts.number(thresholds.shareHighPct()), Amounts.percent(f.sharePct()), f.currency()));
             } else if (f.sharePct() >= thresholds.shareMediumPct()) {
-                medium.add("share of income %s ≥ %s%% (%s)".formatted(pct(f.sharePct()),
-                        num(thresholds.shareMediumPct()), f.currency()));
+                medium.add("%s%% or more of income goes to gambling: %s (%s).".formatted(
+                        Amounts.number(thresholds.shareMediumPct()), Amounts.percent(f.sharePct()), f.currency()));
             }
         }
         if (daysPerMonth != null && daysPerMonth >= thresholds.daysPerMonthMedium()) {
-            medium.add("%s gambling days per month ≥ %s".formatted(num(daysPerMonth),
-                    num(thresholds.daysPerMonthMedium())));
+            medium.add("Gambles on %s or more days a month: %s days on average.".formatted(
+                    Amounts.number(thresholds.daysPerMonthMedium()), Amounts.number(daysPerMonth)));
         }
         if (repeatDays >= thresholds.repeatDaysHigh()) {
-            high.add("%d days with %d or more deposits ≥ %d".formatted(repeatDays, thresholds.repeatDepositCount(),
-                    thresholds.repeatDaysHigh()));
+            high.add("%s or more days with %d or more deposits on the same day: %d days.".formatted(
+                    Amounts.number(thresholds.repeatDaysHigh()), thresholds.repeatDepositCount(), repeatDays));
         }
         if (!high.isEmpty() || !medium.isEmpty()) {
             for (CurrencyFigures f : figures) {
                 if (f.trend() != null && f.trend() >= thresholds.trendHigh()) {
-                    high.add("trend %s ≥ %s× (%s)".formatted(trend(f.trend()), num(thresholds.trendHigh()),
-                            f.currency()));
+                    high.add(f.trend().isInfinite()
+                            ? "Gambling started during the period and is already at a medium level or above (%s)."
+                                    .formatted(f.currency())
+                            : ("Gambling in the last third of the period was %s times the first third or more: "
+                                    + "%s (%s).").formatted(Amounts.number(thresholds.trendHigh()),
+                                    Amounts.times(f.trend()), f.currency()));
                 }
             }
         }
@@ -122,76 +126,75 @@ public final class GamblingRule implements AnalysisRule {
     }
 
     private String explain(List<CurrencyFigures> figures, long operators, int days, long repeatDays, long periodDays) {
-        var text = new StringBuilder("Gambling: ");
-        text.append(figures.stream().map(f -> {
+        List<String> lines = new ArrayList<>();
+        for (CurrencyFigures f : figures) {
             String spend = periodDays == 0
-                    ? Amounts.format(f.stakedMinor(), f.currency()) + " staked"
-                    : Amounts.formatWhole(BigDecimal.valueOf(f.stakedMinor()).multiply(DAYS_PER_MONTH)
+                    ? "Staked " + Amounts.format(f.stakedMinor(), f.currency()) + " on gambling"
+                    : "Spends about " + Amounts.formatWhole(BigDecimal.valueOf(f.stakedMinor()).multiply(DAYS_PER_MONTH)
                             .divide(BigDecimal.valueOf(periodDays), MathContext.DECIMAL64), f.currency())
-                            + " per month on average";
-            String share = f.sharePct() == null ? "no categorized income"
-                    : f.incomeMayBeIncomplete() ? pct(f.sharePct()) + " of recognized income; income may be incomplete"
-                    : pct(f.sharePct()) + " of income";
-            return spend + " (" + share + ")";
-        }).collect(Collectors.joining("; ")));
-        if (operators > 0) {
-            text.append(" with %d counterpart%s".formatted(operators, operators == 1 ? "y" : "ies"));
+                            + " a month on gambling";
+            lines.add(f.sharePct() == null
+                    ? spend + ". No income was recognized, so the share of income is unknown."
+                    : f.incomeMayBeIncomplete()
+                    ? spend + ", which is " + Amounts.percent(f.sharePct()) + " of recognized income. Some money "
+                            + "coming in was not recognized as income, so the real share may be lower."
+                    : spend + ", which is " + Amounts.percent(f.sharePct()) + " of income.");
         }
-        if (days > 0) {
-            text.append(" on %d day%s".formatted(days, days == 1 ? "" : "s"));
+        if (operators > 0 && days > 0) {
+            lines.add("Paid %s on %s.".formatted(Amounts.plural(operators, "gambling company", "different gambling companies"),
+                    Amounts.plural(days, "day", "different days")));
+        } else if (days > 0) {
+            lines.add("Gambled on %s.".formatted(Amounts.plural(days, "day", "different days")));
         }
         // Payouts by bank transfer carry no MCC, so most winnings are not identified. Without any, the stakes are not
         // reported as a net loss.
-        text.append(". Net over the period: ").append(figures.stream().map(f -> {
+        for (CurrencyFigures f : figures) {
             if (f.wonMinor() == 0) {
-                return Amounts.formatWhole(BigDecimal.valueOf(f.stakedMinor()), f.currency())
-                        + " staked, no winnings identified";
+                lines.add("Staked %s in total. No winnings were identified; winnings paid by bank transfer are often "
+                        .formatted(Amounts.formatWhole(BigDecimal.valueOf(f.stakedMinor()), f.currency()))
+                        + "not recognized.");
+                continue;
             }
             long net = f.stakedMinor() - f.wonMinor();
-            return (net >= 0 ? "loss of " : "win of ") + Amounts.formatWhole(BigDecimal.valueOf(Math.abs(net)),
-                    f.currency());
-        }).collect(Collectors.joining(", "))).append('.');
+            lines.add("%s %s overall: stakes minus identified winnings.".formatted(net >= 0 ? "Lost" : "Won",
+                    Amounts.formatWhole(BigDecimal.valueOf(Math.abs(net)), f.currency())));
+        }
         for (CurrencyFigures f : figures) {
             if (f.trend() == null) {
                 continue;
             }
-            text.append(f.trend().isInfinite()
-                    ? " %s spending started after the first third of the period.".formatted(f.currency())
-                    : " %s spending changed %s from the first to the last third of the period."
-                            .formatted(f.currency(), trend(f.trend())));
+            lines.add(f.trend().isInfinite()
+                    ? "Gambling (%s) started after the first third of the period.".formatted(f.currency())
+                    : "Gambling (%s) in the last third of the period was %s the first third."
+                            .formatted(f.currency(), Amounts.times(f.trend())));
         }
         if (repeatDays > 0) {
-            text.append(" %d day%s had %d or more deposits.".formatted(repeatDays, repeatDays == 1 ? "" : "s",
-                    thresholds.repeatDepositCount()));
+            lines.add("On %s there were %d or more gambling deposits on the same day.".formatted(
+                    Amounts.plural(repeatDays, "day", "days"), thresholds.repeatDepositCount()));
         }
-        return text.toString();
+        return String.join("\n", lines);
     }
 
     private String reason(FlagSeverity severity, List<String> high, List<String> medium, List<String> notUsed) {
-        String why = switch (severity) {
-            case HIGH -> String.join("; ", high);
-            case MEDIUM -> String.join("; ", medium);
-            case LOW -> "below the medium thresholds (share of income ≥ %s%%, ≥ %s gambling days per month)"
-                    .formatted(num(thresholds.shareMediumPct()), num(thresholds.daysPerMonthMedium()));
-        };
-        String caveat = notUsed.isEmpty() ? ""
-                : " Share of income not used (%s): unrecognized credits are ≥ %s%% of income, so income may be incomplete."
-                        .formatted(String.join(", ", notUsed), num(budgetThresholds.unrecognizedCreditPct()));
-        return "Rule GAMBLING: raised by any transaction categorized GAMBLING. Severity %s: %s.%s Thresholds are provisional."
-                .formatted(severity, why, caveat);
+        List<String> lines = new ArrayList<>(switch (severity) {
+            case HIGH -> high;
+            case MEDIUM -> medium;
+            case LOW -> List.of(("Gambling was found, but below the levels for a medium rating: %s%% of income, or "
+                    + "gambling on %s days a month.").formatted(Amounts.number(thresholds.shareMediumPct()),
+                    Amounts.number(thresholds.daysPerMonthMedium())));
+        });
+        if (!notUsed.isEmpty()) {
+            lines.add(("Share of income not used for the rating (%s): money coming in that was not recognized as "
+                    + "income is %s%% of income or more, so income may be incomplete.")
+                    .formatted(String.join(", ", notUsed), Amounts.number(budgetThresholds.unrecognizedCreditPct())));
+        }
+        lines.add("These thresholds are provisional.");
+        return String.join("\n", lines);
     }
 
     private static List<Transaction> ofCategory(List<CategorizedTransaction> transactions, Category category) {
         return transactions.stream().filter(t -> t.category() == category)
                 .map(CategorizedTransaction::transaction).toList();
-    }
-
-    private static String pct(double value) { return String.format(Locale.ROOT, "%.1f%%", value); }
-
-    private static String trend(double value) { return String.format(Locale.ROOT, "%.1f×", value); }
-
-    private static String num(double value) {
-        return value == Math.rint(value) ? Long.toString((long) value) : String.format(Locale.ROOT, "%.1f", value);
     }
 
     /**

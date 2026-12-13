@@ -40,8 +40,8 @@ class BudgetRulesTest {
         assertThat(flag.severity()).isEqualTo(FlagSeverity.MEDIUM);
         assertThat(flag.transactionIds()).isEmpty();
         // Three months in 90 days: each monthly amount × 3 × 30.4375 / 90, so 30,000 DKK of salary is 30,438 DKK.
-        assertThat(flag.explanation()).isEqualTo("Spending exceeds income by 2029 DKK per month: income 30438 DKK, "
-                + "fixed costs 12175 DKK and other spending 20292 DKK.");
+        assertThat(flag.explanation()).isEqualTo("Spending is higher than income by about 2.029 DKK a month.\n"
+                + "Income about 30.438 DKK, fixed costs 12.175 DKK and other spending 20.292 DKK, all a month.");
         assertThat(flag.reason()).contains("(DKK)").contains("Transfers between own accounts");
     }
 
@@ -54,8 +54,8 @@ class BudgetRulesTest {
         assertThat(flag.code()).isEqualTo("HIGH_FIXED_COST_RATIO");
         assertThat(flag.severity()).isEqualTo(FlagSeverity.MEDIUM);
         assertThat(flag.transactionIds()).containsExactlyElementsOf(fixed);
-        assertThat(flag.explanation()).startsWith("Fixed costs take 55.0% of income:");
-        assertThat(flag.reason()).contains("55.0% of income > 50% (DKK)");
+        assertThat(flag.explanation()).startsWith("Fixed costs such as rent, utilities and insurance take 55,0% of income:");
+        assertThat(flag.reason()).contains("more than 50% of income: 55,0% (DKK)");
     }
 
     @Test
@@ -74,7 +74,7 @@ class BudgetRulesTest {
         assertThat(flag.code()).isEqualTo("NEGATIVE_DISPOSABLE");
         assertThat(flag.severity()).isEqualTo(FlagSeverity.HIGH);
         assertThat(flag.transactionIds()).containsExactlyElementsOf(fixed);
-        assertThat(flag.explanation()).contains("leaving -2029 DKK before any other spending");
+        assertThat(flag.explanation()).contains("a shortfall of about 2.029 DKK a month before any other spending");
     }
 
     @Test
@@ -101,8 +101,10 @@ class BudgetRulesTest {
         assertThat(flag.severity()).isEqualTo(FlagSeverity.LOW);
         assertThat(flag.transactionIds()).containsExactlyElementsOf(fixed);
         assertThat(flag.explanation()).endsWith(
-                "Income may be incomplete: another 3044 DKK per month came in that was not recognized as income.");
-        assertThat(flag.reason()).endsWith("Severity LOW instead of HIGH: unrecognized credits are 10.0% of income, ≥ 10%.");
+                "\nIncome may be incomplete: another 3.044 DKK a month came in that was not recognized as income, "
+                        + "such as a pension or a second salary.");
+        assertThat(flag.reason()).endsWith("\nRated low instead of high because income may be incomplete: money coming in "
+                + "that was not recognized as income is 10,0% of income (10% or more).");
     }
 
     @Test
@@ -124,7 +126,7 @@ class BudgetRulesTest {
         transactions.add(new CategorizedTransaction(new Transaction("out", "a", null, 1_500_000, "DKK",
                 TransactionDirection.DEBIT, null, null, null, null, List.of()), Category.SHOPPING));
 
-        assertThat(single().explanation()).startsWith("Spending exceeds income by 5000 DKK over the period:");
+        assertThat(single().explanation()).startsWith("Spending is higher than income by about 5.000 DKK over the period.");
     }
 
     private List<AnalysisFlag> flags() {

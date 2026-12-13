@@ -31,12 +31,13 @@ public final class NegativeDisposableRule implements AnalysisRule {
         return Budgets.calculate(transactions).stream()
                 .filter(b -> b.incomeMinor() > 0 && b.disposableMinor() < 0)
                 .map(b -> new AnalysisFlag(CODE,
-                        "Fixed costs are higher than income: %s %s against income of %s, leaving %s before any other spending."
-                                .formatted(period.amount(b.fixedMinor(), b.currency()), period.unit(),
-                                        period.amount(b.incomeMinor(), b.currency()),
-                                        period.amount(b.disposableMinor(), b.currency()))
+                        ("Fixed costs such as rent, utilities and insurance are higher than income: about %s against "
+                                + "income of %s %s.\nThat is a shortfall of about %s %s before any other spending.")
+                                .formatted(period.amount(b.fixedMinor(), b.currency()),
+                                        period.amount(b.incomeMinor(), b.currency()), period.unit(),
+                                        period.amount(-b.disposableMinor(), b.currency()), period.unit())
                                 + IncomeCaveat.explanation(b, thresholds, period),
-                        "Rule NEGATIVE_DISPOSABLE: income minus fixed costs is below zero (%s).".formatted(b.currency())
+                        "Income does not cover fixed costs (%s).".formatted(b.currency())
                                 + IncomeCaveat.reason(b, thresholds, FlagSeverity.HIGH),
                         IncomeCaveat.severity(b, thresholds, FlagSeverity.HIGH), fixedCostIds(transactions, b)))
                 .toList();

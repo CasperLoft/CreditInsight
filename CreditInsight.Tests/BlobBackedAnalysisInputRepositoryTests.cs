@@ -185,6 +185,59 @@ public sealed class BlobBackedAnalysisInputRepositoryTests : IAsyncLifetime
             CreateRepository(CreateContext()).GetAsync(first.AnalysisId));
     }
 
+    [Fact]
+    public async Task Delete_RemovesTheRowResultTransactionsAndBlob()
+    {
+        var input = CreateInput(Guid.NewGuid(), [new RawProviderResponsePage("account-a", 0, "{}", RetrievedAtUtc)]);
+        var other = CreateInput(Guid.NewGuid(), []);
+        await CreateRepository(CreateContext()).StoreAsync(input);
+        await CreateRepository(CreateContext()).StoreAsync(other);
+        await using (var context = CreateContext())
+        {
+            await new SqlTransactionRepository(context).StoreAsync(input.AnalysisId,
+            [
+                new CreditInsight.Application.Transactions.Transaction(Guid.NewGuid(), "account-a", null, 100, "DKK",
+                    CreditInsight.Application.Transactions.TransactionDirection.Debit, null, null, null, null, [], null,
+                    new CreditInsight.Application.Transactions.TransactionProvenance("account-a", 0, 0))
+            ]);
+            await new SqlAnalysisResultRepository(context).StoreAsync(new CreditInsight.Application.Analysis.TransactionAnalysisResult(
+                input.AnalysisId, CreditInsight.Application.Analysis.AnalysisStatus.Completed,
+                new CreditInsight.Application.Analysis.AnalysisSummary(1, [], null), []), RetrievedAtUtc);
+        }
+
+        Assert.True(await CreateRepository(CreateContext()).DeleteAsync(input.AnalysisId));
+
+        await using var read = CreateContext();
+        Assert.Equal(other.AnalysisId, (await read.AnalysisInputs.SingleAsync()).AnalysisId);
+        Assert.Empty(await read.Transactions.ToListAsync());
+        Assert.Empty(await read.AnalysisResults.ToListAsync());
+        Assert.Equal(RawDataBlobKey.For(other.AnalysisId), Assert.Single(_blobs.Blobs.Keys));
+    }
+
+    [Fact]
+    public async Task Delete_UnknownAnalysisReturnsFalseAndKeepsBlobs()
+    {
+        var input = CreateInput(Guid.NewGuid(), []);
+        await CreateRepository(CreateContext()).StoreAsync(input);
+
+        Assert.False(await CreateRepository(CreateContext()).DeleteAsync(Guid.NewGuid()));
+        Assert.Single(_blobs.Blobs);
+    }
+
+    [Fact]
+    public async Task Delete_WhenTheBlobCannotBeDeleted_RemovesTheRowAndReportsFailure()
+    {
+        var input = CreateInput(Guid.NewGuid(), []);
+        await CreateRepository(CreateContext()).StoreAsync(input);
+        _blobs.DeleteFailure = new RequestFailedException(500, "storage account secret-content");
+
+        var exception = await Assert.ThrowsAsync<AnalysisInputPersistenceException>(() =>
+            CreateRepository(CreateContext()).DeleteAsync(input.AnalysisId));
+
+        Assert.DoesNotContain("secret-content", exception.Message);
+        Assert.Empty(await CreateContext().AnalysisInputs.ToListAsync());
+    }
+
     private CreditInsightDbContext CreateContext(params IInterceptor[] interceptors) =>
         new(new DbContextOptionsBuilder<CreditInsightDbContext>()
             .UseSqlite(_connection)

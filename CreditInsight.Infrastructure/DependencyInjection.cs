@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.AddHostedService<RawDataOrphanCleanupService>();
         services.AddScoped<IAnalysisResultRepository, SqlAnalysisResultRepository>();
         services.AddScoped<ITransactionRepository, SqlTransactionRepository>();
+        services.AddScoped<IAnalysisCatalog, SqlAnalysisCatalog>();
         services.AddSingleton<ITransactionNormalizer, EnableBankingTransactionNormalizer>();
 
         services.AddOptions<EnableBankingOptions>()
