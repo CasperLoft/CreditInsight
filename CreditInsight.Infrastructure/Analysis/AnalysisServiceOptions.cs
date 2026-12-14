@@ -12,7 +12,7 @@ public sealed class AnalysisServiceOptions
 
     /// <summary>Deadline for one analysis call.</summary>
     [Range(1, 300)]
-    public int TimeoutSeconds { get; init; } = 30;
+    public int TimeoutSeconds { get; init; } = 60;
 
     /// <summary>Enables merchant AI fallback in analysis requests.</summary>
     public bool AiFallbackEnabled { get; init; }

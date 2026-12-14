@@ -289,7 +289,7 @@ The API reaches the analyser through the `AnalysisService` section of `appsettin
 | Setting | Default | |
 |---|---|---|
 | `AnalysisService:Address` | `http://localhost:9090` | The analyser's gRPC port (`spring.grpc.server.port`) |
-| `AnalysisService:TimeoutSeconds` | `30` | Deadline for one analysis call (1–300) |
+| `AnalysisService:TimeoutSeconds` | `60` | Deadline for one analysis call (1–300) |
 
 ### Changing the contract
 The versioning rules are at the top of `analysis.proto`. In short: changes within `v1` are additive only, removed

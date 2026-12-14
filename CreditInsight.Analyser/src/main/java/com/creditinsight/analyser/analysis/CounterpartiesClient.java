@@ -27,7 +27,7 @@ final class CounterpartiesClient implements DisposableBean {
 
     @org.springframework.beans.factory.annotation.Autowired
     CounterpartiesClient(@Value("${counterparties.address:localhost:9091}") String address,
-            @Value("${counterparties.timeout:PT12S}") Duration timeout,
+            @Value("${counterparties.timeout:PT24S}") Duration timeout,
             @Value("${counterparties.ai-enabled:false}") boolean aiEnabled) {
         if (timeout.isZero() || timeout.isNegative()) throw new IllegalArgumentException("counterparties.timeout must be positive");
         // Aspire supplies an http:// endpoint; standalone configuration may use host:port.
@@ -44,7 +44,7 @@ final class CounterpartiesClient implements DisposableBean {
             java.util.function.Function<CategorizeMerchantsRequest, CategorizeMerchantsResponse> call) {
         this.channel = null;
         this.stub = null;
-        this.timeout = Duration.ofSeconds(12);
+        this.timeout = Duration.ofSeconds(24);
         this.aiEnabled = aiEnabled;
         this.call = call;
     }
