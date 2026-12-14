@@ -68,9 +68,11 @@ public sealed class CreditInsightDbContext(DbContextOptions<CreditInsightDbConte
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(x => x.AnalysedAtUtc).IsRequired();
             var resultJson = entity.Property(x => x.ResultJson).IsRequired();
+            var claudeCallsJson = entity.Property(x => x.ClaudeCallsJson);
             if (usesSqlServer)
             {
                 resultJson.HasColumnType("nvarchar(max)");
+                claudeCallsJson.HasColumnType("nvarchar(max)");
             }
             entity.HasOne(x => x.AnalysisInput)
                 .WithOne()
@@ -116,5 +118,6 @@ public sealed class AnalysisResultEntity
     public AnalysisStatus Status { get; set; }
     public DateTimeOffset AnalysedAtUtc { get; set; }
     public string ResultJson { get; set; } = null!;
+    public string? ClaudeCallsJson { get; set; }
     public AnalysisInputEntity AnalysisInput { get; set; } = null!;
 }

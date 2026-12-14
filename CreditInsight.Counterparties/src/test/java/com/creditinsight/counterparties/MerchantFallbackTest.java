@@ -31,6 +31,25 @@ class MerchantFallbackTest {
                 });
         return result.get();
     }
+    @Test void diagnosticsMapDeduplicatedInputsAndIndependentDecisions() {
+        MerchantLabelProvider provider = new MerchantLabelProvider() {
+            public List<Suggestion> classify(List<Input> inputs, List<String> categories, Duration timeout) { throw new AssertionError(); }
+            public List<Suggestion> classifyWithDiagnostics(List<Input> inputs, List<String> categories, Duration timeout,
+                    java.util.function.Consumer<ClaudeCallDiagnostic> observer) {
+                observer.accept(ClaudeCallDiagnostic.newBuilder().setRequestBody("synthetic request").setResponseBody("synthetic response").build());
+                return List.of(new Suggestion("MERCHANT_LABEL_GROCERY_RETAILER", "high", "shop", "GROCERIES", "low", "uncertain"));
+            }
+        };
+        var request = CategorizeMerchantsRequest.newBuilder().setAiFallbackEnabled(true)
+                .addAllowedTransactionCategories("GROCERIES")
+                .addDescriptors(item("one", "Shop").setDirection(PaymentDirection.PAYMENT_DIRECTION_DEBIT))
+                .addDescriptors(item("two", "Shop").setDirection(PaymentDirection.PAYMENT_DIRECTION_DEBIT)).build();
+        var call = run(provider, Duration.ofSeconds(1), request).getClaudeCalls(0);
+        assertThat(call.getRequestBody()).isEqualTo("synthetic request");
+        assertThat(call.getInputs(0).getTransactionIdsList()).containsExactly("one", "two");
+        assertThat(call.getInputs(0).getMerchantDecision()).isEqualTo("accepted");
+        assertThat(call.getInputs(0).getCategoryDecision()).isEqualTo("rejected_low_confidence");
+    }
     @Test void disabledFallbackDoesNotCallProviderOrMarkUnknownItemsIncomplete() {
         var result = run(false, (inputs, categories, timeout) -> { throw new AssertionError("must not call"); }, Duration.ofSeconds(1),
                 item("mapped", "shop").setMerchantCategoryCode("5411").build(),

@@ -24,7 +24,7 @@ final class ClaudeMerchantLabelProvider implements MerchantLabelProvider {
     private static final org.slf4j.Logger log = LoggerFactory.getLogger(ClaudeMerchantLabelProvider.class);
     private final ObjectMapper json = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-    private final HttpClient http = HttpClient.newHttpClient();
+    private final HttpClient http;
     private final String key;
     private final String model;
     private final Consumer<Usage> usageObserver;
@@ -38,13 +38,29 @@ final class ClaudeMerchantLabelProvider implements MerchantLabelProvider {
     }
 
     ClaudeMerchantLabelProvider(String key, String model, Consumer<Usage> usageObserver) {
+        this(key, model, usageObserver, HttpClient.newHttpClient());
+    }
+
+    ClaudeMerchantLabelProvider(String key, String model, Consumer<Usage> usageObserver, HttpClient http) {
         this.key = key;
         this.model = model;
         this.usageObserver = usageObserver;
+        this.http = http;
     }
 
     @Override
     public List<Suggestion> classify(List<Input> inputs, List<String> categories, Duration timeout) throws Exception {
+        return classifyWithDiagnostics(inputs, categories, timeout, ignored -> {});
+    }
+
+    @Override
+    public List<Suggestion> classifyWithDiagnostics(List<Input> inputs, List<String> categories, Duration timeout,
+            Consumer<com.creditinsight.counterparties.v1.ClaudeCallDiagnostic> observer) throws Exception {
+        var diagnostic = com.creditinsight.counterparties.v1.ClaudeCallDiagnostic.newBuilder()
+                .setStartedAtUtc(java.time.Instant.now().toString()).setModel(model).setPromptVersion(PROMPT_VERSION);
+        long started = System.nanoTime();
+        observer.accept(diagnostic.build());
+        try {
         if (key.isBlank() || model.isBlank()) throw new IllegalStateException("Claude is not configured");
         var labels = Arrays.stream(MerchantLabel.values()).filter(l -> l != MerchantLabel.UNRECOGNIZED
                 && l != MerchantLabel.MERCHANT_LABEL_UNSPECIFIED).map(Enum::name).toList();
@@ -88,21 +104,46 @@ final class ClaudeMerchantLabelProvider implements MerchantLabelProvider {
                         """,
                 "messages", List.of(Map.of("role", "user", "content", json.writeValueAsString(entries))),
                 "output_config", Map.of("format", Map.of("type", "json_schema", "schema", schema)));
+        var requestBody = json.writeValueAsString(body);
+        diagnostic.setRequestBody(requestBody);
+        observer.accept(diagnostic.build());
         var request = HttpRequest.newBuilder(URI.create("https://api.anthropic.com/v1/messages"))
                 .timeout(timeout).header("content-type", "application/json")
                 .header("anthropic-version", "2023-06-01").header("x-api-key", key)
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build();
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody)).build();
         // Plain JDK HTTP client: no SDK retry policy or automatic application retries.
         var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        diagnostic.setHttpStatus(response.statusCode()).setResponseBody(response.body());
+        observer.accept(diagnostic.build());
         log.info("Claude merchant classification returned HTTP {}", response.statusCode());
         if (response.statusCode() != 200) {
+            diagnostic.setFailureType("provider_error");
             usageObserver.accept(new Usage(response.statusCode(), -1, -1));
             throw new IllegalStateException("Claude request failed (HTTP " + response.statusCode() + ")");
         }
-        var usage = json.readTree(response.body()).path("usage");
+        com.fasterxml.jackson.databind.JsonNode usage;
+        try {
+            var envelope = json.readTree(response.body());
+            if (envelope == null || !envelope.isObject()) throw new IllegalArgumentException("Invalid response envelope");
+            usage = envelope.path("usage");
+        } catch (Exception exception) { diagnostic.setFailureType("invalid_response"); throw exception; }
+        if (usage.path("input_tokens").isIntegralNumber()) diagnostic.setInputTokens(usage.path("input_tokens").asLong());
+        if (usage.path("output_tokens").isIntegralNumber()) diagnostic.setOutputTokens(usage.path("output_tokens").asLong());
         usageObserver.accept(new Usage(response.statusCode(), usage.path("input_tokens").asLong(-1),
                 usage.path("output_tokens").asLong(-1)));
-        return parseResponse(response.body(), inputs.size());
+        try { return parseResponse(response.body(), inputs.size()); }
+        catch (Exception exception) { diagnostic.setFailureType("invalid_response"); throw exception; }
+        } catch (Exception exception) {
+            if (diagnostic.getFailureType().isEmpty()) {
+                diagnostic.setFailureType(exception instanceof java.net.http.HttpTimeoutException ? "timeout"
+                        : exception instanceof InterruptedException ? "interrupted"
+                        : key.isBlank() || model.isBlank() ? "not_configured" : "provider_error");
+            }
+            throw exception;
+        } finally {
+            diagnostic.setDurationMs(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+            observer.accept(diagnostic.build());
+        }
     }
 
     List<Suggestion> parseResponse(String body, int expectedCount) throws Exception {

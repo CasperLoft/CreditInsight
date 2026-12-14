@@ -80,6 +80,8 @@ class GrpcTransactionAnalyserTest {
                         .setCategory(suggestion).setExplanation("Synthetic suggestion."));
                 response.addResults(result);
             }
+            response.addClaudeCalls(com.creditinsight.counterparties.v1.ClaudeCallDiagnostic.newBuilder()
+                    .setRequestBody("synthetic request").setResponseBody("synthetic response"));
             return response.build();
         });
         var analyser = new GrpcTransactionAnalyser(new AnalysisCoordinator(new KeywordCategorizer(),
@@ -99,6 +101,10 @@ class GrpcTransactionAnalyserTest {
                 .addTransactions(transaction("unmatched").setBookingDate("2026-10-10").addRemittanceInformation("Overført"))
                 .build());
 
+        assertThat(result.getClaudeCallsList()).singleElement().satisfies(call -> {
+            assertThat(call.getRequestBody()).isEqualTo("synthetic request");
+            assertThat(call.getResponseBody()).isEqualTo("synthetic response");
+        });
         assertThat(result.getTransactionCategoriesList()).extracting(c -> c.getCategoryUsed()).containsExactly(
                 "INCOME_SALARY", "SUBSCRIPTION", "GROCERIES", "GAMBLING", "UNKNOWN", "UNKNOWN",
                 "TRANSFER_OWN_ACCOUNT", "TRANSFER_OWN_ACCOUNT", "UNKNOWN");

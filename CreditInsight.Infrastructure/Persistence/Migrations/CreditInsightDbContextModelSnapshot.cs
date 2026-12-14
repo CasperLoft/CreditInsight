@@ -63,6 +63,9 @@ namespace CreditInsight.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("AnalysedAtUtc")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("ClaudeCallsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("ResultJson")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");

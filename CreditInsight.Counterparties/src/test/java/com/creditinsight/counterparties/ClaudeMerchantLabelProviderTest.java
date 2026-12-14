@@ -21,6 +21,43 @@ class ClaudeMerchantLabelProviderTest {
         return Map.of("id", id, "label", label, "confidence", "high", "explanation", "reason");
     }
 
+    @Test void capturesHttpExchangeWithoutHeadersAndReportsFailures() throws Exception {
+        var http = org.mockito.Mockito.mock(java.net.http.HttpClient.class);
+        @SuppressWarnings("unchecked")
+        java.net.http.HttpResponse<String> reply = org.mockito.Mockito.mock(java.net.http.HttpResponse.class);
+        var captured = new java.util.concurrent.atomic.AtomicReference<com.creditinsight.counterparties.v1.ClaudeCallDiagnostic>();
+        var classifier = new ClaudeMerchantLabelProvider("secret-key", "test-model", ignored -> {}, http);
+        var input = List.of(new MerchantLabelProvider.Input("synthetic shop", "", "debit", ""));
+        org.mockito.Mockito.when(http.send(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.<java.net.http.HttpResponse.BodyHandler<String>>any())).thenReturn(reply);
+        org.mockito.Mockito.when(reply.statusCode()).thenReturn(200);
+        var responseBody = response(List.of(entry(0, "MERCHANT_LABEL_GROCERY_RETAILER")));
+        org.mockito.Mockito.when(reply.body()).thenReturn(responseBody);
+        classifier.classifyWithDiagnostics(input, List.of("UNKNOWN"), java.time.Duration.ofSeconds(1), captured::set);
+        assertThat(captured.get().getRequestBody()).contains("synthetic shop", "test-model").doesNotContain("secret-key");
+        assertThat(captured.get().getResponseBody()).isEqualTo(responseBody);
+        assertThat(captured.get().getHttpStatus()).isEqualTo(200);
+        assertThat(captured.get().hasInputTokens()).isFalse();
+        org.mockito.Mockito.when(reply.statusCode()).thenReturn(429);
+        assertThatThrownBy(() -> classifier.classifyWithDiagnostics(input, List.of("UNKNOWN"), java.time.Duration.ofSeconds(1), captured::set)).isInstanceOf(IllegalStateException.class);
+        assertThat(captured.get().getFailureType()).isEqualTo("provider_error");
+        org.mockito.Mockito.when(reply.statusCode()).thenReturn(200);
+        org.mockito.Mockito.when(reply.body()).thenReturn("bad json");
+        assertThatThrownBy(() -> classifier.classifyWithDiagnostics(input, List.of("UNKNOWN"), java.time.Duration.ofSeconds(1), captured::set)).isInstanceOf(Exception.class);
+        assertThat(captured.get().getFailureType()).isEqualTo("invalid_response");
+        assertThat(captured.get().getResponseBody()).isEqualTo("bad json");
+        org.mockito.Mockito.when(reply.body()).thenReturn("null");
+        assertThatThrownBy(() -> classifier.classifyWithDiagnostics(input, List.of("UNKNOWN"), java.time.Duration.ofSeconds(1), captured::set)).isInstanceOf(Exception.class);
+        assertThat(captured.get().getFailureType()).isEqualTo("invalid_response");
+        org.mockito.Mockito.when(http.send(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.<java.net.http.HttpResponse.BodyHandler<String>>any()))
+                .thenThrow(new java.net.http.HttpTimeoutException("timed out"));
+        assertThatThrownBy(() -> classifier.classifyWithDiagnostics(input, List.of("UNKNOWN"), java.time.Duration.ofSeconds(1), captured::set)).isInstanceOf(java.net.http.HttpTimeoutException.class);
+        assertThat(captured.get().getFailureType()).isEqualTo("timeout");
+        assertThat(captured.get().getRequestBody()).contains("synthetic shop");
+        assertThatThrownBy(() -> provider.classifyWithDiagnostics(input, List.of("UNKNOWN"), java.time.Duration.ofSeconds(1), captured::set)).isInstanceOf(IllegalStateException.class);
+        assertThat(captured.get().getFailureType()).isEqualTo("not_configured");
+        assertThat(captured.get().getRequestBody()).isEmpty();
+    }
+
     @Test void refusesNonFinalOrMissingContent() {
         for (var body : new String[]{"{\"stop_reason\":\"refusal\",\"content\":[]}", "{\"stop_reason\":\"max_tokens\",\"content\":[]}", "{\"stop_reason\":\"end_turn\",\"content\":[]}"})
             assertThatThrownBy(() -> provider.parseResponse(body, 1)).isInstanceOf(IllegalArgumentException.class);

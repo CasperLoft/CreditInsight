@@ -28,7 +28,8 @@ public sealed class SqlAnalysisResultRepository(CreditInsightDbContext dbContext
             AnalysisId = result.AnalysisId,
             Status = result.Status,
             AnalysedAtUtc = analysedAtUtc,
-            ResultJson = JsonSerializer.Serialize(result, JsonOptions)
+            ResultJson = JsonSerializer.Serialize(result, JsonOptions),
+            ClaudeCallsJson = JsonSerializer.Serialize(result.ClaudeCalls, JsonOptions)
         });
 
         try
@@ -40,6 +41,17 @@ public sealed class SqlAnalysisResultRepository(CreditInsightDbContext dbContext
         {
             throw new AnalysisResultPersistenceException("The analysis result could not be stored.", exception);
         }
+    }
+
+    public async Task<IReadOnlyList<ClaudeCallDiagnostic>?> GetClaudeCallsAsync(Guid analysisId, CancellationToken cancellationToken = default)
+    {
+        var input = await dbContext.AnalysisInputs.AsNoTracking()
+            .Where(x => x.AnalysisId == analysisId)
+            .Select(x => new { Calls = dbContext.AnalysisResults.Where(r => r.AnalysisId == x.AnalysisId)
+                .Select(r => r.ClaudeCallsJson).SingleOrDefault() })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (input is null) return null;
+        return input.Calls is null ? [] : JsonSerializer.Deserialize<List<ClaudeCallDiagnostic>>(input.Calls, JsonOptions) ?? [];
     }
 
     public async Task<TransactionAnalysisResult?> GetAsync(Guid analysisId, CancellationToken cancellationToken = default)

@@ -104,4 +104,26 @@ message CategorizeMerchantsResponse {
   repeated MerchantCategory results = 1;
   // Absent on older servers. True if an enabled fallback descriptor could not be resolved.
   optional bool incomplete = 2;
+  repeated ClaudeCallDiagnostic claude_calls = 3;
+}
+
+// Sensitive diagnostic data; only returned to the trusted analysis pipeline.
+message ClaudeCallDiagnostic {
+  string started_at_utc = 1;
+  string model = 2;
+  string prompt_version = 3;
+  int64 duration_ms = 4;
+  optional int32 http_status = 5;
+  string failure_type = 6;
+  optional int64 input_tokens = 7;
+  optional int64 output_tokens = 8;
+  string request_body = 9;
+  string response_body = 10;
+  repeated ClaudeInputDecision inputs = 11;
+}
+message ClaudeInputDecision {
+  int32 input_id = 1;
+  repeated string transaction_ids = 2;
+  string merchant_decision = 3;
+  string category_decision = 4;
 }

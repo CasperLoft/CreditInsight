@@ -86,6 +86,7 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
                 var executor = Executors.newFixedThreadPool(AI_MAX_CONCURRENT_BATCHES, Thread.ofVirtual().factory());
                 var futures = new ArrayList<Future<List<MerchantLabelProvider.Suggestion>>>();
                 var batches = new ArrayList<List<MerchantLabelProvider.Input>>();
+                var diagnostics = new ArrayList<java.util.concurrent.atomic.AtomicReference<ClaudeCallDiagnostic>>();
                 var inputs = List.copyOf(eligible.keySet());
                 var providerDeadline = callDeadline;
                 Context.CancellationListener cancellation = ignored -> futures.forEach(future -> future.cancel(true));
@@ -93,10 +94,12 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
                     for (int start = 0; start < inputs.size(); start += AI_BATCH_SIZE) {
                         var batch = List.copyOf(inputs.subList(start, Math.min(start + AI_BATCH_SIZE, inputs.size())));
                         batches.add(batch);
+                        var diagnostic = new java.util.concurrent.atomic.AtomicReference<ClaudeCallDiagnostic>();
+                        diagnostics.add(diagnostic);
                         futures.add(executor.submit(() -> {
                             long remaining = providerDeadline.timeRemaining(TimeUnit.NANOSECONDS);
                             if (remaining <= 0) throw new TimeoutException("Provider budget expired");
-                            return provider.classify(batch, categories, Duration.ofNanos(remaining));
+                            return provider.classifyWithDiagnostics(batch, categories, Duration.ofNanos(remaining), diagnostic::set);
                         }));
                     }
                     context.addListener(cancellation, Runnable::run);
@@ -116,8 +119,23 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
                             // Messages and stack traces can contain provider or merchant data.
                             log.warn("AI merchant fallback batch failed (type: {})", cause.getClass().getSimpleName());
                             incomplete = true;
+                            var recorded = diagnostics.get(batchIndex).get();
+                            if (recorded != null) {
+                                if (recorded.getFailureType().isEmpty()) {
+                                    var pending = recorded.toBuilder()
+                                            .setFailureType(cause instanceof TimeoutException ? "timeout" : "interrupted");
+                                    try {
+                                        pending.setDurationMs(Math.max(0, Duration.between(
+                                                java.time.Instant.parse(recorded.getStartedAtUtc()), java.time.Instant.now()).toMillis()));
+                                    } catch (java.time.DateTimeException ignored) { }
+                                    recorded = pending.build();
+                                }
+                                response.addClaudeCalls(withDecisions(recorded, batch, eligible, results, null, categories));
+                            }
                             continue;
                         }
+                        var recorded = diagnostics.get(batchIndex).get();
+                        if (recorded != null) response.addClaudeCalls(withDecisions(recorded, batch, eligible, results, suggestions, categories));
                         if (suggestions == null || suggestions.size() != batch.size()) { incomplete = true; continue; }
                         for (int i = 0; i < batch.size(); i++) {
                             var suggestion = suggestions.get(i);
@@ -146,6 +164,44 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
         for (var result : results) response.addResults(result);
         observer.onNext(response.setIncomplete(incomplete).build()); observer.onCompleted();
     }
+    private static ClaudeCallDiagnostic withDecisions(ClaudeCallDiagnostic call, List<MerchantLabelProvider.Input> batch,
+            Map<MerchantLabelProvider.Input, List<Integer>> eligible, List<MerchantCategory.Builder> results,
+            List<MerchantLabelProvider.Suggestion> suggestions, List<String> categories) {
+        var out = call.toBuilder();
+        for (int i = 0; i < batch.size(); i++) {
+            var input = batch.get(i);
+            var entry = ClaudeInputDecision.newBuilder().setInputId(i);
+            for (int index : eligible.get(input)) entry.addTransactionIds(results.get(index).getDescriptorId());
+            if (suggestions == null || i >= suggestions.size() || suggestions.get(i) == null) {
+                entry.setMerchantDecision("unavailable").setCategoryDecision("unavailable");
+            } else {
+                var suggestion = suggestions.get(i);
+                entry.setMerchantDecision(merchantDecision(input, suggestion));
+                entry.setCategoryDecision(categoryDecision(input, suggestion, categories));
+            }
+            out.addInputs(entry);
+        }
+        return out.build();
+    }
+
+    private static String merchantDecision(MerchantLabelProvider.Input input, MerchantLabelProvider.Suggestion suggestion) {
+        if (input.merchant().isEmpty()) return "rejected_missing_merchant";
+        if (!"high".equals(suggestion.confidence())) return "rejected_low_confidence";
+        if (suggestion.explanation() == null || suggestion.explanation().isBlank() || suggestion.explanation().length() > 500)
+            return "rejected_invalid_explanation";
+        return acceptedMerchantLabel(input, suggestion) == null ? "rejected_unknown_or_invalid_label" : "accepted";
+    }
+
+    private static String categoryDecision(MerchantLabelProvider.Input input, MerchantLabelProvider.Suggestion suggestion, List<String> categories) {
+        if (input.direction().isEmpty()) return "rejected_missing_direction";
+        if (suggestion.category() == null || "UNKNOWN".equals(suggestion.category()) || !categories.contains(suggestion.category()))
+            return "rejected_unknown_or_invalid_category";
+        if (!"high".equals(suggestion.categoryConfidence())) return "rejected_low_confidence";
+        if (suggestion.categoryExplanation() == null || suggestion.categoryExplanation().isBlank() || suggestion.categoryExplanation().length() > 500)
+            return "rejected_invalid_explanation";
+        return "accepted";
+    }
+
     private static MerchantLabel acceptedMerchantLabel(MerchantLabelProvider.Input input,
                                                         MerchantLabelProvider.Suggestion suggestion) {
         if (input.merchant().isEmpty() || suggestion == null || !highConfidence(suggestion.confidence(), suggestion.explanation()))
