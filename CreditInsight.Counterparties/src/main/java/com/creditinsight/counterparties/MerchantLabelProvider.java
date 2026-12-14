@@ -3,8 +3,16 @@ package com.creditinsight.counterparties;
 import java.time.Duration;
 import java.util.List;
 
-/** Provider boundary: only sanitized merchant text crosses it; positions stay local. */
+/** Provider boundary: only sanitized text, payment direction and verified Visa category titles cross it. */
 interface MerchantLabelProvider {
-    record Suggestion(String label, String confidence, String explanation) {}
-    List<Suggestion> classify(List<String> merchants, Duration timeout) throws Exception;
+    record Input(String merchant, String description, String direction, String visaCategory) {}
+
+    record Suggestion(String label, String confidence, String explanation,
+                      String category, String categoryConfidence, String categoryExplanation) {
+        Suggestion(String label, String confidence, String explanation) {
+            this(label, confidence, explanation, "", "", "");
+        }
+    }
+
+    List<Suggestion> classify(List<Input> inputs, List<String> categories, Duration timeout) throws Exception;
 }

@@ -35,7 +35,7 @@ public final class AnalysisCoordinator {
                 .flatMap(rule -> rule.evaluate(categorized).stream())
                 .toList();
         return new AnalysisResult(analysisId, transactions.size(), AnalysisPeriods.covering(transactions).orElse(null),
-                totals, Budgets.calculate(categorized), flags);
+                totals, Budgets.calculate(categorized), flags, categorized);
     }
 
     /** Guards the categorizer contract: one result per transaction, in the same order. */

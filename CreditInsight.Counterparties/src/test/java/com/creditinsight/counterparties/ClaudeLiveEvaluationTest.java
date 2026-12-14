@@ -29,11 +29,11 @@ class ClaudeLiveEvaluationTest {
         assertThat(model).as("COUNTERPARTIES_AI_MODEL must be configured").isNotBlank();
         var json = new ObjectMapper();
         var dataset = json.readValue(getClass().getResourceAsStream("/claude-evaluation-v1.json"), Dataset.class);
-        var usages = new ArrayList<ClaudeMerchantLabelProvider.Usage>();
+        var usages = java.util.Collections.synchronizedList(new ArrayList<ClaudeMerchantLabelProvider.Usage>());
         var provider = new ClaudeMerchantLabelProvider(key, model, usages::add);
-        var errors = new ArrayList<String>();
-        MerchantLabelProvider observed = (names, timeout) -> {
-            try { return provider.classify(names, timeout); }
+        var errors = java.util.Collections.synchronizedList(new ArrayList<String>());
+        MerchantLabelProvider observed = (inputs, categories, timeout) -> {
+            try { return provider.classify(inputs, categories, timeout); }
             catch (Exception e) {
                 // Never persist provider response bodies, headers, keys or exception messages.
                 errors.add(e.getClass().getSimpleName());

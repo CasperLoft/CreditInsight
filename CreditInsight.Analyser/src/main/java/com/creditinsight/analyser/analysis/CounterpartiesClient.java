@@ -1,6 +1,8 @@
 package com.creditinsight.analyser.analysis;
 
+import com.creditinsight.analyser.analysis.model.Category;
 import com.creditinsight.analyser.analysis.model.Transaction;
+import com.creditinsight.analyser.analysis.model.TransactionDirection;
 import com.creditinsight.analysis.v1.CategorizationStatus;
 import com.creditinsight.counterparties.v1.*;
 import io.grpc.ManagedChannel;
@@ -16,6 +18,7 @@ import org.springframework.stereotype.Component;
 /** Synchronous categorization boundary. Merchant text is sent only when fallback is enabled by both the server and the caller. */
 @Component
 final class CounterpartiesClient implements DisposableBean {
+    private static final List<String> CATEGORY_NAMES = Arrays.stream(Category.values()).map(Enum::name).toList();
     private final ManagedChannel channel;
     private final CounterpartyServiceGrpc.CounterpartyServiceBlockingStub stub;
     private final boolean aiEnabled;
@@ -49,7 +52,9 @@ final class CounterpartiesClient implements DisposableBean {
     record Batch(Map<String, MerchantCategory> categories, CategorizationStatus status) {}
 
     Batch categorize(List<Transaction> transactions, boolean fallbackRequested) {
-        var descriptors = new ArrayList<MerchantDescriptor>();
+        boolean useAi = aiEnabled && fallbackRequested;
+        var request = CategorizeMerchantsRequest.newBuilder().setAiFallbackEnabled(useAi);
+        if (useAi) request.addAllAllowedTransactionCategories(CATEGORY_NAMES);
         var inputs = new LinkedHashMap<String, Transaction>();
         for (var transaction : transactions) {
             if (inputs.putIfAbsent(transaction.transactionId(), transaction) != null)
@@ -57,21 +62,30 @@ final class CounterpartiesClient implements DisposableBean {
             var descriptor = MerchantDescriptor.newBuilder().setDescriptorId(transaction.transactionId());
             if (transaction.merchantCategoryCode() != null)
                 descriptor.setMerchantCategoryCode(transaction.merchantCategoryCode());
-            if (aiEnabled && fallbackRequested && transaction.counterparty() != null)
-                descriptor.setText(transaction.counterparty());
-            descriptors.add(descriptor.build());
+            if (useAi) {
+                if (transaction.counterparty() != null) descriptor.setText(transaction.counterparty());
+                descriptor.setDescription(String.join(" ", transaction.remittanceInformation()));
+                descriptor.setDirection(transaction.direction() == TransactionDirection.CREDIT
+                        ? PaymentDirection.PAYMENT_DIRECTION_CREDIT : PaymentDirection.PAYMENT_DIRECTION_DEBIT);
+            }
+            request.addDescriptors(descriptor);
         }
         if (inputs.isEmpty()) return new Batch(Map.of(), CategorizationStatus.CATEGORIZATION_STATUS_COMPLETE);
         try {
-            var response = call.apply(CategorizeMerchantsRequest.newBuilder().addAllDescriptors(descriptors)
-                    .setAiFallbackEnabled(aiEnabled && fallbackRequested).build());
+            var response = call.apply(request.build());
             var results = new LinkedHashMap<String, MerchantCategory>();
             for (var result : response.getResultsList()) {
                 var original = inputs.get(result.getDescriptorId());
-                if (original == null || results.putIfAbsent(result.getDescriptorId(), result) != null
+                if (original == null || results.containsKey(result.getDescriptorId())
                         || result.hasMerchantCategoryCode() != (original.merchantCategoryCode() != null)
                         || (result.hasMerchantCategoryCode() && !result.getMerchantCategoryCode().equals(original.merchantCategoryCode())))
                     return unknown(inputs);
+                var suggestion = result.getAiTransactionSuggestion();
+                boolean validSuggestion = useAi && CATEGORY_NAMES.contains(suggestion.getCategory())
+                        && !Category.UNKNOWN.name().equals(suggestion.getCategory())
+                        && !suggestion.getExplanation().isBlank() && suggestion.getExplanation().length() <= 500;
+                results.put(result.getDescriptorId(), validSuggestion ? result
+                        : result.toBuilder().clearAiTransactionSuggestion().build());
             }
             if (results.size() != inputs.size()) return unknown(inputs);
             var status = !response.hasIncomplete() ? CategorizationStatus.CATEGORIZATION_STATUS_UNSPECIFIED

@@ -49,7 +49,9 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
         {
             MerchantCategories = [new MerchantCategory(Guid.NewGuid(), "6012", "Mcc",
                 new VisaMccMatch("6012", "Financial Institutions", 83, "October 2026"),
-                "GroceryRetailer", "Ai", "Synthetic grocery merchant")]
+                "GroceryRetailer", "Ai", "Synthetic grocery merchant")],
+            TransactionCategories = [new TransactionCategoryComparison(Guid.NewGuid(), "SUBSCRIPTION",
+                new AiTransactionSuggestion("SUBSCRIPTION", "Monthly streaming plan."), "Ai")]
         };
 
         // Separate contexts, so the read comes from the database and not from tracked entities.
@@ -68,6 +70,7 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
         Assert.Equal(result.Summary.CurrencyTotals, stored.Summary.CurrencyTotals);
         Assert.Equal(result.Summary.Period, stored.Summary.Period);
         Assert.Equal(result.MerchantCategories, stored.MerchantCategories);
+        Assert.Equal(result.TransactionCategories, stored.TransactionCategories);
         Assert.Equal(result.Flags.Count, stored.Flags.Count);
         for (var i = 0; i < result.Flags.Count; i++)
         {

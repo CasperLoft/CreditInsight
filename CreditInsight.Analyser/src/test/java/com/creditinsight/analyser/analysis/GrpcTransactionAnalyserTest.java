@@ -18,6 +18,8 @@ import com.creditinsight.analysis.v1.AnalysisRequest;
 import com.creditinsight.analysis.v1.FlagSeverity;
 import com.creditinsight.analysis.v1.Transaction;
 import com.creditinsight.analysis.v1.TransactionDirection;
+import com.creditinsight.analysis.v1.TransactionCategorySource;
+import com.creditinsight.counterparties.v1.AiTransactionSuggestion;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -49,6 +51,71 @@ class GrpcTransactionAnalyserTest {
             assertThat(flag.getRuleId()).isEqualTo("DEBT_COLLECTION");
             assertThat(flag.getSeverity()).isEqualTo(FlagSeverity.FLAG_SEVERITY_HIGH);
             assertThat(flag.getTransactionIdsList()).containsExactly("tx-1", "tx-2");
+        });
+    }
+
+    @Test
+    void appliesAiAfterExistingRulesAndReportsTheSourceUsed() {
+        var counterparties = new CounterpartiesClient(true, request -> {
+            assertThat(request.getAllowedTransactionCategoriesList()).contains("GAMBLING_WINNINGS", "INCOME_SALARY");
+            assertThat(request.getDescriptors(0).getDescription()).isEqualTo("LØN SYNTHETIC EMPLOYER");
+            assertThat(request.getDescriptors(0).getDirection())
+                    .isEqualTo(com.creditinsight.counterparties.v1.PaymentDirection.PAYMENT_DIRECTION_CREDIT);
+            var response = CategorizeMerchantsResponse.newBuilder().setIncomplete(false);
+            for (var descriptor : request.getDescriptorsList()) {
+                var id = descriptor.getDescriptorId();
+                var result = MerchantCategory.newBuilder().setDescriptorId(id);
+                if (descriptor.hasMerchantCategoryCode()) result.setMerchantCategoryCode(descriptor.getMerchantCategoryCode());
+                String suggestion = switch (id) {
+                    case "salary", "bad-direction" -> "GAMBLING_WINNINGS";
+                    case "bet-stake" -> "GAMBLING";
+                    case "transfer-out", "transfer-in", "unmatched" -> "TRANSFER_OWN_ACCOUNT";
+                    case "subscription", "groceries" -> "SUBSCRIPTION";
+                    default -> "OUTSIDE_TAXONOMY";
+                };
+                if (id.equals("groceries"))
+                    result.setMerchantLabel(MerchantLabel.MERCHANT_LABEL_GROCERY_RETAILER)
+                            .setMerchantLabelSource(CategorySource.CATEGORY_SOURCE_MCC);
+                result.setAiTransactionSuggestion(AiTransactionSuggestion.newBuilder()
+                        .setCategory(suggestion).setExplanation("Synthetic suggestion."));
+                response.addResults(result);
+            }
+            return response.build();
+        });
+        var analyser = new GrpcTransactionAnalyser(new AnalysisCoordinator(new KeywordCategorizer(),
+                List.of(new GamblingRule(GamblingThresholds.PROVISIONAL, BudgetThresholds.PROVISIONAL))), counterparties);
+        var credit = TransactionDirection.TRANSACTION_DIRECTION_CREDIT;
+        var result = analyser.analyse(AnalysisRequest.newBuilder().setAnalysisId("comparison").setAiFallbackEnabled(true)
+                .addTransactions(transaction("salary").setDirection(credit)
+                        .addRemittanceInformation("LØN").addRemittanceInformation("SYNTHETIC EMPLOYER"))
+                .addTransactions(transaction("subscription"))
+                .addTransactions(transaction("groceries").setMerchantCategoryCode("5411"))
+                .addTransactions(transaction("bet-stake"))
+                .addTransactions(transaction("bad-direction"))
+                .addTransactions(transaction("other"))
+                .addTransactions(transaction("transfer-out").setBookingDate("2026-10-01").addRemittanceInformation("Overført"))
+                .addTransactions(transaction("transfer-in").setAccountId("account-b").setBookingDate("2026-10-01")
+                        .setDirection(credit).addRemittanceInformation("Overført"))
+                .addTransactions(transaction("unmatched").setBookingDate("2026-10-10").addRemittanceInformation("Overført"))
+                .build());
+
+        assertThat(result.getTransactionCategoriesList()).extracting(c -> c.getCategoryUsed()).containsExactly(
+                "INCOME_SALARY", "SUBSCRIPTION", "GROCERIES", "GAMBLING", "UNKNOWN", "UNKNOWN",
+                "TRANSFER_OWN_ACCOUNT", "TRANSFER_OWN_ACCOUNT", "UNKNOWN");
+        assertThat(result.getTransactionCategoriesList()).extracting(c -> c.getCategorySource()).containsExactly(
+                TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_RULE, TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_AI,
+                TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_MCC, TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_AI,
+                TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_UNKNOWN, TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_UNKNOWN,
+                TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_RULE, TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_RULE,
+                TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_UNKNOWN);
+        assertThat(result.getTransactionCategories(0).getAiSuggestion().getCategory()).isEqualTo("GAMBLING_WINNINGS");
+        assertThat(result.getTransactionCategories(5).hasAiSuggestion()).isFalse();
+        var totals = result.getSummary().getCurrencyTotals(0);
+        assertThat(totals.getIncomeMinor()).isEqualTo(100);
+        assertThat(totals.getFixedCostsMinor()).isEqualTo(100);
+        assertThat(result.getFlagsList()).singleElement().satisfies(flag -> {
+            assertThat(flag.getRuleId()).isEqualTo("GAMBLING");
+            assertThat(flag.getTransactionIdsList()).containsExactly("bet-stake");
         });
     }
 

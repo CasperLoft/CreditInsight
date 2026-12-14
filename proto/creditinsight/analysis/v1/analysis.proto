@@ -76,6 +76,24 @@ message AnalysisResult {
   // Results use transaction IDs as descriptor IDs. Missing/unknown status is never complete.
   repeated creditinsight.counterparties.v1.MerchantCategory merchant_categories = 5;
   CategorizationStatus categorization_status = 6;
+  repeated TransactionCategoryComparison transaction_categories = 7;
+}
+
+message TransactionCategoryComparison {
+  string transaction_id = 1;
+  // The category the Analyser used for its budget and rules.
+  string category_used = 2;
+  // The AI suggestion, whether or not the Analyser used it.
+  creditinsight.counterparties.v1.AiTransactionSuggestion ai_suggestion = 3;
+  TransactionCategorySource category_source = 4;
+}
+
+enum TransactionCategorySource {
+  TRANSACTION_CATEGORY_SOURCE_UNSPECIFIED = 0;
+  TRANSACTION_CATEGORY_SOURCE_RULE = 1;
+  TRANSACTION_CATEGORY_SOURCE_MCC = 2;
+  TRANSACTION_CATEGORY_SOURCE_AI = 3;
+  TRANSACTION_CATEGORY_SOURCE_UNKNOWN = 4;
 }
 
 enum CategorizationStatus {

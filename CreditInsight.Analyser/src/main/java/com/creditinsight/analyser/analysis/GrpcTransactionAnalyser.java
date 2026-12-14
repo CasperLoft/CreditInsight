@@ -11,6 +11,8 @@ import com.creditinsight.analysis.v1.AnalysisStatus;
 import com.creditinsight.analysis.v1.AnalysisSummary;
 import com.creditinsight.analysis.v1.CategorizationStatus;
 import com.creditinsight.analysis.v1.CurrencyTotal;
+import com.creditinsight.analysis.v1.TransactionCategoryComparison;
+import com.creditinsight.analysis.v1.TransactionCategorySource;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -62,6 +64,19 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
                 .setSummary(summary)
                 .setCategorizationStatus(categorization.status())
                 .addAllMerchantCategories(transactions.stream().map(Transaction::merchantCategory).toList());
+        for (var categorized : result.categorizedTransactions()) {
+            var comparison = TransactionCategoryComparison.newBuilder()
+                    .setTransactionId(categorized.transactionId()).setCategoryUsed(categorized.category().name())
+                    .setCategorySource(switch (categorized.source()) {
+                        case RULE -> TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_RULE;
+                        case MCC -> TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_MCC;
+                        case AI -> TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_AI;
+                        case UNKNOWN -> TransactionCategorySource.TRANSACTION_CATEGORY_SOURCE_UNKNOWN;
+                    });
+            var merchant = categorized.transaction().merchantCategory();
+            if (merchant.hasAiTransactionSuggestion()) comparison.setAiSuggestion(merchant.getAiTransactionSuggestion());
+            response.addTransactionCategories(comparison);
+        }
         var flags = new ArrayList<>(result.flags());
         categorizationIncomplete(categorization.status()).ifPresent(flags::add);
         for (var flag : flags) {
