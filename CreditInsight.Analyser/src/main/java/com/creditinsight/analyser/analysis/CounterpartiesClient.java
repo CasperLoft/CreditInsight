@@ -49,7 +49,7 @@ final class CounterpartiesClient implements DisposableBean {
         this.call = call;
     }
 
-    record Batch(Map<String, MerchantCategory> categories, CategorizationStatus status) {}
+    record Batch(Map<String, MerchantCategory> categories, CategorizationStatus status, List<ClaudeCallDiagnostic> claudeCalls) {}
 
     Batch categorize(List<Transaction> transactions, boolean fallbackRequested) {
         boolean useAi = aiEnabled && fallbackRequested;
@@ -70,7 +70,7 @@ final class CounterpartiesClient implements DisposableBean {
             }
             request.addDescriptors(descriptor);
         }
-        if (inputs.isEmpty()) return new Batch(Map.of(), CategorizationStatus.CATEGORIZATION_STATUS_COMPLETE);
+        if (inputs.isEmpty()) return new Batch(Map.of(), CategorizationStatus.CATEGORIZATION_STATUS_COMPLETE, List.of());
         try {
             var response = call.apply(request.build());
             var results = new LinkedHashMap<String, MerchantCategory>();
@@ -79,7 +79,7 @@ final class CounterpartiesClient implements DisposableBean {
                 if (original == null || results.containsKey(result.getDescriptorId())
                         || result.hasMerchantCategoryCode() != (original.merchantCategoryCode() != null)
                         || (result.hasMerchantCategoryCode() && !result.getMerchantCategoryCode().equals(original.merchantCategoryCode())))
-                    return unknown(inputs);
+                    return unknown(inputs, response.getClaudeCallsList());
                 var suggestion = result.getAiTransactionSuggestion();
                 boolean validSuggestion = useAi && CATEGORY_NAMES.contains(suggestion.getCategory())
                         && !Category.UNKNOWN.name().equals(suggestion.getCategory())
@@ -87,17 +87,17 @@ final class CounterpartiesClient implements DisposableBean {
                 results.put(result.getDescriptorId(), validSuggestion ? result
                         : result.toBuilder().clearAiTransactionSuggestion().build());
             }
-            if (results.size() != inputs.size()) return unknown(inputs);
+            if (results.size() != inputs.size()) return unknown(inputs, response.getClaudeCallsList());
             var status = !response.hasIncomplete() ? CategorizationStatus.CATEGORIZATION_STATUS_UNSPECIFIED
                     : response.getIncomplete() ? CategorizationStatus.CATEGORIZATION_STATUS_INCOMPLETE
                     : CategorizationStatus.CATEGORIZATION_STATUS_COMPLETE;
-            return new Batch(Map.copyOf(results), status);
+            return new Batch(Map.copyOf(results), status, response.getClaudeCallsList());
         } catch (StatusRuntimeException exception) {
-            return unknown(inputs);
+            return unknown(inputs, List.of());
         }
     }
 
-    private static Batch unknown(Map<String, Transaction> inputs) {
+    private static Batch unknown(Map<String, Transaction> inputs, List<ClaudeCallDiagnostic> calls) {
         var results = new LinkedHashMap<String, MerchantCategory>();
         inputs.forEach((id, tx) -> {
             var result = MerchantCategory.newBuilder().setDescriptorId(id)
@@ -107,7 +107,7 @@ final class CounterpartiesClient implements DisposableBean {
             if (tx.merchantCategoryCode() != null) result.setMerchantCategoryCode(tx.merchantCategoryCode());
             results.put(id, result.build());
         });
-        return new Batch(Map.copyOf(results), CategorizationStatus.CATEGORIZATION_STATUS_UNSPECIFIED);
+        return new Batch(Map.copyOf(results), CategorizationStatus.CATEGORIZATION_STATUS_UNSPECIFIED, calls);
     }
 
     @Override public void destroy() { if (channel != null) channel.shutdown(); }

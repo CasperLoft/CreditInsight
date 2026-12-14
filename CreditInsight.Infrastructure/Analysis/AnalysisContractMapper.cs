@@ -66,6 +66,13 @@ internal static class AnalysisContractMapper
                 FromContract(flag.Severity),
                 flag.TransactionIds.Select(ParseTransactionId).ToList())).ToList())
         {
+            ClaudeCalls = result.ClaudeCalls.Select(call => new ClaudeCallDiagnostic(
+                call.StartedAtUtc, call.Model, call.PromptVersion, call.DurationMs,
+                call.HasHttpStatus ? call.HttpStatus : null, call.FailureType,
+                call.HasInputTokens ? call.InputTokens : null, call.HasOutputTokens ? call.OutputTokens : null,
+                call.RequestBody, call.ResponseBody,
+                call.Inputs.Select(input => new ClaudeInputDecision(input.InputId, input.TransactionIds.ToList(),
+                    input.MerchantDecision, input.CategoryDecision)).ToList())).ToList(),
             CategorizationStatus = result.CategorizationStatus switch
             {
                 Proto.CategorizationStatus.Complete => CategorizationStatus.Complete,

@@ -84,6 +84,29 @@ public sealed class SqlAnalysisResultRepositoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Diagnostics_AreSeparateFromResultAndAvailableForKnownInputs()
+    {
+        var id = await StoreInputAsync();
+        await using var context = new CreditInsightDbContext(_options);
+        var repository = new SqlAnalysisResultRepository(context);
+        Assert.Empty((await repository.GetClaudeCallsAsync(id))!);
+        Assert.Null(await repository.GetClaudeCallsAsync(Guid.NewGuid()));
+        var call = new ClaudeCallDiagnostic("2026-01-01T00:00:00Z", "model", "v1", 12, 200, "", 2, 3,
+            "sensitive request", "sensitive response", [new ClaudeInputDecision(0, ["tx"], "accepted", "rejected_low_confidence")]);
+        var result = new TransactionAnalysisResult(id, AnalysisStatus.Completed, new AnalysisSummary(0, [], null), [])
+            { ClaudeCalls = [call] };
+        await repository.StoreAsync(result, DateTimeOffset.UnixEpoch);
+        context.ChangeTracker.Clear();
+        var calls = await repository.GetClaudeCallsAsync(id);
+        Assert.Equal("sensitive response", Assert.Single(calls!).ResponseBody);
+        Assert.Equal("tx", Assert.Single(Assert.Single(calls!).Inputs).TransactionIds[0]);
+        Assert.Empty((await repository.GetAsync(id))!.ClaudeCalls);
+        Assert.DoesNotContain("sensitive request", (await context.AnalysisResults.SingleAsync()).ResultJson);
+        await context.AnalysisInputs.Where(x => x.AnalysisId == id).ExecuteDeleteAsync();
+        Assert.Null(await repository.GetClaudeCallsAsync(id));
+    }
+
+    [Fact]
     public async Task Get_ReturnsNullForUnknownAnalysis()
     {
         await using var context = new CreditInsightDbContext(_options);

@@ -347,6 +347,9 @@ public sealed class OpenBankingEndpointsTests
 
         public Exception? ReadFailure { get; set; }
 
+        public Task<IReadOnlyList<ClaudeCallDiagnostic>?> GetClaudeCallsAsync(Guid analysisId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_results.TryGetValue(analysisId, out var result) ? result.ClaudeCalls : null);
+
         public Task<TransactionAnalysisResult?> GetAsync(Guid analysisId, CancellationToken cancellationToken = default) =>
             ReadFailure is not null
                 ? Task.FromException<TransactionAnalysisResult?>(ReadFailure)

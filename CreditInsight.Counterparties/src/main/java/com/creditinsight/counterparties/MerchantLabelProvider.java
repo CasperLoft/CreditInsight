@@ -14,5 +14,10 @@ interface MerchantLabelProvider {
         }
     }
 
+    default List<Suggestion> classifyWithDiagnostics(List<Input> inputs, List<String> categories, Duration timeout,
+            java.util.function.Consumer<com.creditinsight.counterparties.v1.ClaudeCallDiagnostic> observer) throws Exception {
+        return classify(inputs, categories, timeout);
+    }
+
     List<Suggestion> classify(List<Input> inputs, List<String> categories, Duration timeout) throws Exception;
 }

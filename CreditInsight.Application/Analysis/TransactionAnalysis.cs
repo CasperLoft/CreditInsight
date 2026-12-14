@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace CreditInsight.Application.Analysis;
 
 public sealed record TransactionAnalysisResult(
@@ -6,6 +8,9 @@ public sealed record TransactionAnalysisResult(
     AnalysisSummary Summary,
     IReadOnlyList<AnalysisFlag> Flags)
 {
+    [JsonIgnore]
+    public IReadOnlyList<ClaudeCallDiagnostic> ClaudeCalls { get; init; } = [];
+
     // Defaults preserve compatibility with results stored before categorization existed.
     public CategorizationStatus CategorizationStatus { get; init; } = CategorizationStatus.Unknown;
     public IReadOnlyList<MerchantCategory> MerchantCategories { get; init; } = [];
@@ -96,3 +101,11 @@ public enum FlagSeverity
     Medium,
     High
 }
+
+public sealed record ClaudeCallDiagnostic(
+    string StartedAtUtc, string Model, string PromptVersion, long DurationMs, int? HttpStatus,
+    string FailureType, long? InputTokens, long? OutputTokens, string RequestBody, string ResponseBody,
+    IReadOnlyList<ClaudeInputDecision> Inputs);
+
+public sealed record ClaudeInputDecision(int InputId, IReadOnlyList<string> TransactionIds,
+    string MerchantDecision, string CategoryDecision);

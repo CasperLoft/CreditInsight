@@ -63,6 +63,7 @@ class GrpcTransactionAnalyser implements TransactionAnalyser {
                 .setStatus(AnalysisStatus.ANALYSIS_STATUS_COMPLETED)
                 .setSummary(summary)
                 .setCategorizationStatus(categorization.status())
+                .addAllClaudeCalls(categorization.claudeCalls())
                 .addAllMerchantCategories(transactions.stream().map(Transaction::merchantCategory).toList());
         for (var categorized : result.categorizedTransactions()) {
             var comparison = TransactionCategoryComparison.newBuilder()

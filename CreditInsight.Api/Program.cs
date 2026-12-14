@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using CreditInsight.Api.OpenBanking;
+using CreditInsight.Api.ClaudeCalls;
 using CreditInsight.Api.RawData;
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
@@ -79,6 +80,30 @@ if (app.Environment.IsDevelopment())
         .Produces<TransactionAnalysisResult>()
         .Produces(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status500InternalServerError);
+
+    // Claude diagnostics may contain financial and personal information.
+    app.MapGet("/api/analyses/{analysisId:guid}/claude-calls", async (
+        Guid analysisId, IAnalysisResultRepository repository, ITransactionRepository transactionRepository,
+        CancellationToken cancellationToken) =>
+    {
+        try
+        {
+            var calls = await repository.GetClaudeCallsAsync(analysisId, cancellationToken);
+            if (calls is null) return Results.NotFound();
+            var transactions = await transactionRepository.ListAsync(analysisId, cancellationToken);
+            return Results.Ok(ClaudeCallsResponse.Create(analysisId, calls, transactions ?? []));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            // Exception details can contain stored diagnostic text.
+            return Results.Problem("Claude call diagnostics could not be read.", statusCode: StatusCodes.Status500InternalServerError);
+        }
+    })
+        .WithName("GetClaudeCalls")
+        .WithSummary("Returns Claude call diagnostics for an analysis (local development only).")
+        .Produces<ClaudeCallsResponse>()
+        .Produces(StatusCodes.Status404NotFound);
 
     app.MapGet("/api/analyses", async (
         int? take, IAnalysisCatalog catalog, ILogger<Program> logger, CancellationToken cancellationToken) =>

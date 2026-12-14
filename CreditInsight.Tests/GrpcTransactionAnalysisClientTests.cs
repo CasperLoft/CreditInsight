@@ -70,6 +70,23 @@ public sealed class GrpcTransactionAnalysisClientTests
     }
 
     [Fact]
+    public async Task Analyse_MapsClaudeDiagnosticsWithoutAddingThemToPublicJson()
+    {
+        var response = new Proto.AnalysisResult { AnalysisId = AnalysisId.ToString() };
+        response.ClaudeCalls.Add(new CounterpartiesProto.ClaudeCallDiagnostic
+        {
+            RequestBody = "private request", ResponseBody = "private response", HttpStatus = 200,
+            Inputs = { new CounterpartiesProto.ClaudeInputDecision { InputId = 0, TransactionIds = { "tx" }, MerchantDecision = "accepted" } }
+        });
+        var result = await CreateClient(new StubCallInvoker(Task.FromResult(response))).AnalyseAsync(AnalysisId, []);
+        var call = Assert.Single(result.ClaudeCalls);
+        Assert.Equal("private response", call.ResponseBody);
+        Assert.Equal("tx", Assert.Single(Assert.Single(call.Inputs).TransactionIds));
+        Assert.Null(call.InputTokens);
+        Assert.DoesNotContain("private", System.Text.Json.JsonSerializer.Serialize(result));
+    }
+
+    [Fact]
     public async Task Analyse_EnablesAiFallbackWhenConfigured()
     {
         var invoker = new StubCallInvoker(Task.FromResult(new Proto.AnalysisResult { AnalysisId = AnalysisId.ToString() }));

@@ -77,6 +77,7 @@ message AnalysisResult {
   repeated creditinsight.counterparties.v1.MerchantCategory merchant_categories = 5;
   CategorizationStatus categorization_status = 6;
   repeated TransactionCategoryComparison transaction_categories = 7;
+  repeated creditinsight.counterparties.v1.ClaudeCallDiagnostic claude_calls = 8;
 }
 
 message TransactionCategoryComparison {
