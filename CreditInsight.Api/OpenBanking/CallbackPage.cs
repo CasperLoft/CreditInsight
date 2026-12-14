@@ -33,7 +33,7 @@ internal sealed class CallbackPage : IResult
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta name="robots" content="noindex">
             <title>{Encoder.Encode(title)} · Keyhole</title>
-            <style>{Styles}</style>
+            <style>{Css}</style>
             </head>
             <body>
             <main class="card">
@@ -117,6 +117,10 @@ internal sealed class CallbackPage : IResult
             """);
     }
 
+    // Browsers turn CRLF into LF before hashing an inline style for the CSP, so the stylesheet is served, and hashed,
+    // with LF whatever line endings this file was checked out with.
+    private static readonly string Css = Styles.ReplaceLineEndings("\n");
+
     // Keyhole tenant tokens (keyhole-brand-identity design-tokens.md); Sora is self-hosted from wwwroot/fonts.
     private const string Styles = """
         @font-face{font-family:Sora;font-style:normal;font-weight:100 800;font-display:swap;src:url(/fonts/sora-latin.woff2) format("woff2")}
@@ -149,6 +153,6 @@ internal sealed class CallbackPage : IResult
     // No script may run; the inline stylesheet is allowed by its hash and the font only from this origin.
     private static readonly string ContentSecurityPolicy =
         "default-src 'none'; " +
-        $"style-src 'sha256-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(Styles)))}'; " +
+        $"style-src 'sha256-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(Css)))}'; " +
         "font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 }
