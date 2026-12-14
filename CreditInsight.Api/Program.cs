@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
+using CreditInsight.Api.AnalysisDetails;
 using CreditInsight.Api.OpenBanking;
-using CreditInsight.Api.ClaudeCalls;
 using CreditInsight.Api.RawData;
 using CreditInsight.Application.Abstractions;
 using CreditInsight.Application.Analysis;
@@ -81,29 +81,36 @@ if (app.Environment.IsDevelopment())
         .Produces(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status500InternalServerError);
 
-    // Claude diagnostics may contain financial and personal information.
-    app.MapGet("/api/analyses/{analysisId:guid}/claude-calls", async (
-        Guid analysisId, IAnalysisResultRepository repository, ITransactionRepository transactionRepository,
-        CancellationToken cancellationToken) =>
+    // Transactions and Claude diagnostics contain financial and personal information.
+    app.MapGet("/api/analyses/{analysisId:guid}/details", async (
+        Guid analysisId, IAnalysisResultRepository resultRepository, ITransactionRepository transactionRepository,
+        ILogger<Program> logger, CancellationToken cancellationToken) =>
     {
         try
         {
-            var calls = await repository.GetClaudeCallsAsync(analysisId, cancellationToken);
-            if (calls is null) return Results.NotFound();
+            var result = await resultRepository.GetAsync(analysisId, cancellationToken);
             var transactions = await transactionRepository.ListAsync(analysisId, cancellationToken);
-            return Results.Ok(ClaudeCallsResponse.Create(analysisId, calls, transactions ?? []));
+            if (result is null && transactions is null) return Results.NotFound();
+            var calls = await resultRepository.GetClaudeCallsAsync(analysisId, cancellationToken);
+            return Results.Ok(AnalysisDetailsResponse.Create(analysisId, result, transactions ?? [], calls ?? []));
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Exception details can contain stored diagnostic text.
-            return Results.Problem("Claude call diagnostics could not be read.", statusCode: StatusCodes.Status500InternalServerError);
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // Exception messages can contain stored diagnostic text, so only the type is logged.
+            logger.LogError("Could not read details for analysis {AnalysisId}: {ExceptionType}.", analysisId, exception.GetType().Name);
+            return Results.Problem("The analysis details could not be read.", statusCode: StatusCodes.Status500InternalServerError);
         }
     })
-        .WithName("GetClaudeCalls")
-        .WithSummary("Returns Claude call diagnostics for an analysis (local development only).")
-        .Produces<ClaudeCallsResponse>()
-        .Produces(StatusCodes.Status404NotFound);
+        .WithName("GetAnalysisDetails")
+        .WithSummary("Returns the result, transactions and Claude call diagnostics of an analysis.")
+        .WithDescription("The result is null until analysis has finished. Transactions are in raw-data order and flags refer to them by transactionId. Returns 404 for an unknown analysis. Local development only.")
+        .Produces<AnalysisDetailsResponse>()
+        .Produces(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status500InternalServerError);
 
     app.MapGet("/api/analyses", async (
         int? take, IAnalysisCatalog catalog, ILogger<Program> logger, CancellationToken cancellationToken) =>
@@ -132,32 +139,6 @@ if (app.Environment.IsDevelopment())
         .WithDescription("take defaults to 50 and allows 1 to 200. Analyses without a stored result have no status. Local development only.")
         .Produces<IReadOnlyList<AnalysisOverview>>()
         .ProducesProblem(StatusCodes.Status400BadRequest)
-        .ProducesProblem(StatusCodes.Status500InternalServerError);
-
-    app.MapGet("/api/analyses/{analysisId:guid}/transactions", async (
-        Guid analysisId, ITransactionRepository repository, ILogger<Program> logger,
-        CancellationToken cancellationToken) =>
-    {
-        try
-        {
-            var transactions = await repository.ListAsync(analysisId, cancellationToken);
-            return transactions is null ? Results.NotFound() : Results.Ok(transactions);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "Could not read transactions for analysis {AnalysisId}.", analysisId);
-            return Results.Problem("The transactions could not be read.", statusCode: StatusCodes.Status500InternalServerError);
-        }
-    })
-        .WithName("ListAnalysisTransactions")
-        .WithSummary("Returns the stored transactions of an analysis.")
-        .WithDescription("In raw-data order. Flags refer to these by transactionId. Returns 404 for an unknown analysis. Local development only.")
-        .Produces<IReadOnlyList<Transaction>>()
-        .Produces(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status500InternalServerError);
 
     app.MapDelete("/api/analyses/{analysisId:guid}", async (
@@ -225,33 +206,43 @@ app.MapGet("/api/open-banking/callback", async (
     AuthorizationStateStore stateStore,
     OpenBankingAnalysisOrchestrator orchestrator,
     IOptions<EnableBankingOptions> options,
+    IHostApplicationLifetime lifetime,
     ILogger<Program> logger,
     CancellationToken cancellationToken) =>
 {
-    // The applicant's browser lands here, so every outcome is a page for the applicant, never analysis data.
-    if (string.IsNullOrWhiteSpace(state) || !stateStore.Consume(state))
+    // The applicant's browser lands here, so every outcome is a page for the applicant, never analysis data. A repeated
+    // request for the same state, such as a reload while the analysis runs, gets the first request's page, not an error.
+    var outcome = string.IsNullOrWhiteSpace(state) ? null : stateStore.CompleteOnce(state, CompleteAsync);
+    if (outcome is not { } started)
     {
         return CallbackPage.Expired();
     }
 
-    if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(code))
-    {
-        return CallbackPage.NotCompleted();
-    }
+    // The run uses the first request's scoped services, so that request waits for it even if the browser goes away.
+    return started.IsFirst ? await started.Outcome : await started.Outcome.WaitAsync(cancellationToken);
 
-    var lookbackDays = options.Value.TransactionLookbackDays;
-    try
+    async Task<CallbackPage> CompleteAsync()
     {
-        var completed = await orchestrator.RunAsync(code, lookbackDays, cancellationToken);
-        return CallbackPage.Received(completed.AccountHolderName, lookbackDays);
-    }
-    catch (OpenBankingAnalysisException exception)
-    {
-        var statusCode = OpenBankingAnalysisFailure.LogAndGetStatusCode(exception, logger);
-        // Once the bank data is stored the applicant's part is done: Keyhole can analyse it again from storage.
-        return exception.InputStored
-            ? CallbackPage.Received(exception.AccountHolderName, lookbackDays, statusCode)
-            : CallbackPage.NotReceived(statusCode, exception.AnalysisId);
+        if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(code))
+        {
+            return CallbackPage.NotCompleted();
+        }
+
+        var lookbackDays = options.Value.TransactionLookbackDays;
+        try
+        {
+            // Not the request's token: a reload or closed tab must not stop the run halfway.
+            var completed = await orchestrator.RunAsync(code, lookbackDays, lifetime.ApplicationStopping);
+            return CallbackPage.Received(completed.AccountHolderName, lookbackDays);
+        }
+        catch (OpenBankingAnalysisException exception)
+        {
+            var statusCode = OpenBankingAnalysisFailure.LogAndGetStatusCode(exception, logger);
+            // Once the bank data is stored the applicant's part is done: Keyhole can analyse it again from storage.
+            return exception.InputStored
+                ? CallbackPage.Received(exception.AccountHolderName, lookbackDays, statusCode)
+                : CallbackPage.NotReceived(statusCode, exception.AnalysisId);
+        }
     }
 });
 

@@ -82,21 +82,60 @@ public sealed class OpenBankingEndpointsTests
     }
 
     [Fact]
-    public async Task Callback_WhenReloaded_ShowsThatTheLinkIsNoLongerValid()
+    public async Task Callback_WhenReloaded_ShowsTheSamePageWithoutRunningAgain()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         await client.GetAsync("/api/open-banking/authorizations?country=DK&aspspName=Demo%20Bank");
         var callbackUrl = $"/api/open-banking/callback?code=code&state={factory.Provider.State}";
-        (await client.GetAsync(callbackUrl)).EnsureSuccessStatusCode();
+        var first = await (await client.GetAsync(callbackUrl)).Content.ReadAsStringAsync();
 
         var reload = await client.GetAsync(callbackUrl);
 
-        Assert.Equal(HttpStatusCode.BadRequest, reload.StatusCode);
-        var page = await reload.Content.ReadAsStringAsync();
-        Assert.Contains("Linket er ikke længere gyldigt", page);
-        Assert.Contains("behøver du ikke gøre mere", page);
+        Assert.Equal(HttpStatusCode.OK, reload.StatusCode);
+        Assert.Equal(first, await reload.Content.ReadAsStringAsync());
         Assert.Single(factory.AnalysisInputs.All);
+        Assert.Equal(1, factory.Provider.SessionsCreated);
+    }
+
+    [Fact]
+    public async Task Callback_WhenRequestedAgainWhileRunning_WaitsForTheFirstRun()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await client.GetAsync("/api/open-banking/authorizations?country=DK&aspspName=Demo%20Bank");
+        var callbackUrl = $"/api/open-banking/callback?code=code&state={factory.Provider.State}";
+        factory.Provider.SessionGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var first = client.GetAsync(callbackUrl);
+        await factory.Provider.SessionRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = client.GetAsync(callbackUrl);
+        factory.Provider.SessionGate.SetResult();
+        var responses = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        Assert.Contains("Tak, Mikkel", await responses[1].Content.ReadAsStringAsync());
+        Assert.Single(factory.AnalysisInputs.All);
+        Assert.Equal(1, factory.Provider.SessionsCreated);
+    }
+
+    [Fact]
+    public async Task CallbackPage_InlineStyleMatchesItsContentSecurityPolicyHash()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var response = await client.GetAsync("/api/open-banking/callback?code=code&state=unknown");
+        var page = await response.Content.ReadAsStringAsync();
+
+        // A browser hashes the style's text after parsing, which turns CRLF into LF, so hash it the same way.
+        var style = System.Text.RegularExpressions.Regex.Match(page, "<style>(.*?)</style>",
+            System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        var parsed = style.Replace("\r\n", "\n").Replace('\r', '\n');
+        var hash = Convert.ToBase64String(
+            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(parsed)));
+
+        Assert.NotEmpty(style);
+        Assert.Contains($"style-src 'sha256-{hash}'", response.Headers.GetValues("Content-Security-Policy").Single());
     }
 
     [Fact]
@@ -439,6 +478,10 @@ public sealed class OpenBankingEndpointsTests
         public string? State { get; private set; }
         public EnableBankingApiException? TransactionsFailure { get; set; }
         public string? FirstPageOverride { get; set; }
+        public TaskCompletionSource? SessionGate { get; set; }
+        public TaskCompletionSource SessionRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int SessionsCreated => _sessionsCreated;
+        private int _sessionsCreated;
 
         public Task<JsonElement> GetApplicationAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(Json("{}"));
@@ -449,8 +492,17 @@ public sealed class OpenBankingEndpointsTests
             return Task.FromResult(new Uri("https://auth.example/continue"));
         }
 
-        public Task<JsonElement> CreateSessionAsync(string authorizationCode, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Json(SessionJson));
+        public async Task<JsonElement> CreateSessionAsync(string authorizationCode, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _sessionsCreated);
+            SessionRequested.TrySetResult();
+            if (SessionGate is not null)
+            {
+                await SessionGate.Task;
+            }
+
+            return Json(SessionJson);
+        }
 
         // Two pages per account, linked by a continuation key.
         public Task<JsonElement> GetTransactionsAsync(string accountId, DateOnly dateFrom, DateOnly dateTo, string? continuationKey = null, CancellationToken cancellationToken = default) =>

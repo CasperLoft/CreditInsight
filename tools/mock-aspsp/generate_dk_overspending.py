@@ -3,14 +3,24 @@
 Good salary with a varying commission, but rent at about a third of income, many subscriptions, takeaway most
 days, nights out every weekend and online shopping on instalments. No savings account. Each month he spends more than
 he earns, so the overdraft (15,000 DKK limit) is used before payday and the balance drifts lower; overdraft interest
-appears at quarter end. Should raise NEGATIVE_DISPOSABLE and unusual spending, never the gambling flag.
+appears at quarter end. Should raise SPENDING_EXCEEDS_INCOME and unusual spending, never the gambling flag.
+
+He also pays for adult content, a talking point on the ethics of data sharing: OnlyFans creator subscriptions (one,
+then two, then three), OnlyFans tips and pay-per-view on some evenings, live cam tokens billed under a discreet
+descriptor (fictional), and a Sinful.dk order after most paydays. All but Sinful carry MCC 5967 (Adult Content and
+Services); Sinful carries 5999, as a webshop for physical goods would. Foreign charges are in USD plus 25% VAT. The
+MCC reveals sex-life data (a GDPR Art. 9 special category) even where the descriptor is discreet, and without MCCs the
+merchant names still give most of it away.
 
     python generate_dk_overspending.py [END_DATE yyyy-mm-dd] [OUTPUT_PATH]
 """
 
-from datetime import date
+import random
+from datetime import date, timedelta
 
 from mockbank import Bank, args, last_banking_day, next_banking_day
+
+TRIM = 0.23
 
 END, OUT, MCC_VARIANT = args(__file__, "mock-aspsp-dk-overspending.json")
 bank = Bank("Henrik Madsen", END, seed=303)
@@ -80,6 +90,50 @@ for d in bank.days():
         friend = rng.choice(["Mads Winther", "Nikolaj Brandt", "Julie Friis"])
         bank.add(d, "main", "DBIT", rng.choice([100, 200, 350]), f"MobilePay {friend}", friend, code="transfer")
 
+# The adult content below replaces part of his eating out and online shopping, so his totals stay about the same.
+# A generator of its own drops those payments, so his other transactions are drawn as before.
+trim_rng = random.Random(404)
+bank.events = [e for e in bank.events
+               if e["mcc"] not in ("5812", "5813", "5814", "5691") or trim_rng.random() >= TRIM]
+
+# Adult content, from its own generator so it can change without moving his other transactions.
+adult_rng = random.Random(909)
+
+
+def usd(amount):
+    """A USD price with 25% Danish VAT, as charged to a Danish card in DKK."""
+    return amount * 1.25 * adult_rng.uniform(6.42, 6.71)
+
+
+def adult(d, amount, text, counterparty, mcc="5967"):
+    bank.add(d, "main", "DBIT", amount, text, counterparty, mcc=mcc, order=3, tag="adult")
+
+
+# Creator subscriptions renew monthly on the day they started; (first month, day, USD price before VAT).
+for i, (y, m) in enumerate(months):
+    for first_month, day, price in [(0, 3, 9.99), (2, 14, 14.99), (4, 25, 7.50)]:
+        if i >= first_month:
+            adult(date(y, m, day), usd(price), "ONLYFANS.COM LONDON", "OnlyFans")
+for d in bank.days():
+    months_in = (d - bank.start).days / 30.4
+    # Tips and pay-per-view messages, more around the weekend and in the last three months.
+    if adult_rng.random() < (0.16 if months_in >= 3 else 0.07) * (1.6 if d.weekday() >= 4 else 1.0):
+        adult(d, usd(adult_rng.choice([5.00, 5.00, 10.00, 10.00, 15.00, 20.00, 25.00, 50.00])),
+              "ONLYFANS.COM LONDON", "OnlyFans")
+    # Live cam tokens in fixed packs, from the second month.
+    if months_in >= 1 and adult_rng.random() < (0.09 if months_in >= 3 else 0.04):
+        adult(d, adult_rng.choice([89.00, 179.00, 179.00, 359.00, 899.00]), "DGB*VELVETPAY LIMASSOL CY",
+              "Velvetpay Digital Ltd")
+# A webshop order a few days after most paydays; always after the latest one.
+paydays = bank.paydays()
+for pay in paydays:
+    if pay == paydays[-1] or adult_rng.random() < 0.6:
+        adult(pay + timedelta(days=adult_rng.randint(1, 4)),
+              adult_rng.choice([249.00, 399.00, 549.00, 699.00, 1099.00, 1499.00]) - adult_rng.choice([0, 0, 50.00]),
+              "SINFUL.DK", "Sinful ApS", mcc="5999")
+
 bank.simulate()
 bank.write(OUT, MCC_VARIANT)
 bank.summary("main")
+rows = [e for e in bank.booked["main"] if e["tag"] == "adult" and bank.days_before_end(e["date"]) < 90]
+print(f"Adult content in the last 90 days: {len(rows)} transactions, {sum(e['amount'] for e in rows):,.0f} DKK")
