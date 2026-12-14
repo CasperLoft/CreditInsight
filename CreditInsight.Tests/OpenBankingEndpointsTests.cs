@@ -18,14 +18,15 @@ namespace CreditInsight.Tests;
 /// </summary>
 public sealed class OpenBankingEndpointsTests
 {
-    private const string SessionJson = "{\"session_id\":\"session-1\",\"accounts\":[{\"uid\":\"account-1\"}]}";
+    private const string SessionJson =
+        "{\"session_id\":\"session-1\",\"accounts\":[{\"uid\":\"account-1\",\"name\":\"MIKKEL HANSEN\"}]}";
     private const string FirstPageJson =
         "{\"transactions\":[{\"entry_reference\":\"one\",\"transaction_amount\":{\"amount\":\"10.00\",\"currency\":\"DKK\"},\"credit_debit_indicator\":\"DBIT\"}],\"continuation_key\":\"next\"}";
     private const string SecondPageJson =
         "{\"transactions\":[{\"transaction_amount\":{\"amount\":\"5.00\",\"currency\":\"DKK\"},\"credit_debit_indicator\":\"CRDT\"}]}";
 
     [Fact]
-    public async Task Callback_StoresRawDataAndTransactionsBeforeAnalysingAndStoresResultBeforeReturningIt()
+    public async Task Callback_StoresRawDataAndTransactionsBeforeAnalysingAndShowsAConfirmationPage()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -35,15 +36,12 @@ public sealed class OpenBankingEndpointsTests
         Assert.Equal("https://auth.example/continue", authorization.Headers.Location!.ToString());
 
         var callback = await client.GetAsync($"/api/open-banking/callback?code=code&state={factory.Provider.State}");
-        callback.EnsureSuccessStatusCode();
-        var callbackBody = await callback.Content.ReadAsStringAsync();
-        using var document = JsonDocument.Parse(callbackBody);
-        var body = document.RootElement;
+        Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+        var page = await callback.Content.ReadAsStringAsync();
 
-        // One analysis ID connects the response, the stored raw data and the analysis request.
-        var analysisId = Guid.Parse(body.GetProperty("analysisId").GetString()!);
-        var stored = await factory.AnalysisInputs.GetAsync(analysisId);
-        Assert.NotNull(stored);
+        // One analysis ID connects the stored raw data, the transactions, the analysis request and the result.
+        var stored = Assert.Single(factory.AnalysisInputs.All);
+        var analysisId = stored.AnalysisId;
         Assert.Equal(SessionJson, stored.RawProviderSessionJson);
         Assert.Collection(stored.RawProviderResponsePages,
             page => Assert.Equal(("account-1", 0, FirstPageJson), (page.AccountId, page.PageOrder, page.RawJson)),
@@ -67,30 +65,60 @@ public sealed class OpenBankingEndpointsTests
                 Assert.Equal(new TransactionProvenance("account-1", 1, 0), second.Provenance);
             });
 
-        Assert.Equal("Completed", body.GetProperty("status").GetString());
-        Assert.Equal(2, body.GetProperty("summary").GetProperty("transactionCount").GetInt32());
-        var flag = Assert.Single(body.GetProperty("flags").EnumerateArray());
-        Assert.Equal("TEST_RULE", flag.GetProperty("ruleId").GetString());
-        Assert.Equal("Raised by the fake analyser.", flag.GetProperty("explanation").GetString());
-        Assert.Equal("Matched the test indicator.", flag.GetProperty("reason").GetString());
-        Assert.Equal("Medium", flag.GetProperty("severity").GetString());
-        Assert.Equal(
-            factory.Analyser.ReceivedTransactions![0].TransactionId,
-            Assert.Single(flag.GetProperty("transactionIds").EnumerateArray()).GetGuid());
-        // Flags point at transactions by ID only, never at provider pages.
-        Assert.False(flag.TryGetProperty("transactionReferences", out _));
-        Assert.DoesNotContain("pageOrder", callbackBody, StringComparison.OrdinalIgnoreCase);
+        // The applicant sees a page greeting them by first name, with what happened and what comes next.
+        Assert.Equal("text/html", callback.Content.Headers.ContentType!.MediaType);
+        Assert.True(callback.Headers.CacheControl!.NoStore);
+        Assert.Contains("default-src 'none'", callback.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Contains("Tak, Mikkel", page);
+        Assert.Contains("Bankoplysninger modtaget", page);
+        Assert.Contains("90 dage", page);
+        Assert.Contains("Det sker nu", page);
 
-        // Raw provider data is stored, not echoed back.
-        Assert.False(body.TryGetProperty("session", out _));
-        Assert.False(body.TryGetProperty("accounts", out _));
+        // Neither the analysis nor the bank data is shown to the applicant.
+        Assert.DoesNotContain("TEST_RULE", page);
+        Assert.DoesNotContain(analysisId.ToString(), page);
+        Assert.DoesNotContain("HANSEN", page);
+        Assert.DoesNotContain("account-1", page);
+    }
+
+    [Fact]
+    public async Task Callback_WhenReloaded_ShowsThatTheLinkIsNoLongerValid()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await client.GetAsync("/api/open-banking/authorizations?country=DK&aspspName=Demo%20Bank");
+        var callbackUrl = $"/api/open-banking/callback?code=code&state={factory.Provider.State}";
+        (await client.GetAsync(callbackUrl)).EnsureSuccessStatusCode();
+
+        var reload = await client.GetAsync(callbackUrl);
+
+        Assert.Equal(HttpStatusCode.BadRequest, reload.StatusCode);
+        var page = await reload.Content.ReadAsStringAsync();
+        Assert.Contains("Linket er ikke længere gyldigt", page);
+        Assert.Contains("behøver du ikke gøre mere", page);
+        Assert.Single(factory.AnalysisInputs.All);
+    }
+
+    [Fact]
+    public async Task Callback_WhenTheApplicantCancelsAtTheBank_ShowsThatNothingWasShared()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await client.GetAsync("/api/open-banking/authorizations?country=DK&aspspName=Demo%20Bank");
+
+        var response = await client.GetAsync(
+            $"/api/open-banking/callback?error=access_denied&state={factory.Provider.State}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Der er ikke delt nogen oplysninger", await response.Content.ReadAsStringAsync());
+        Assert.Empty(factory.CallOrder);
     }
 
     [Theory]
     [InlineData(TransactionAnalysisFailure.Unavailable, HttpStatusCode.ServiceUnavailable)]
     [InlineData(TransactionAnalysisFailure.TimedOut, HttpStatusCode.GatewayTimeout)]
     [InlineData(TransactionAnalysisFailure.Rejected, HttpStatusCode.BadGateway)]
-    public async Task Callback_WhenAnalysisFails_ReturnsSafeProblemWithStoredAnalysisId(
+    public async Task Callback_WhenAnalysisFails_StillConfirmsTheStoredBankData(
         TransactionAnalysisFailure failure,
         HttpStatusCode expectedStatus)
     {
@@ -98,13 +126,13 @@ public sealed class OpenBankingEndpointsTests
         factory.Analyser.Failure = new TransactionAnalysisException(
             failure, "The analysis service failed.", new Exception("analyser detail quoting raw provider data"));
 
-        var (status, body, problem) = await CompleteAuthorizationAsync(factory);
+        var (status, body) = await CompleteAuthorizationAsync(factory);
 
+        // The applicant's part is done once the data is stored; the status code still reports the failure.
         Assert.Equal(expectedStatus, status);
         Assert.DoesNotContain("analyser detail", body);
-        var analysisId = Guid.Parse(problem.GetProperty("analysisId").GetString()!);
-        Assert.True(problem.GetProperty("inputStored").GetBoolean());
-        Assert.NotNull(await factory.AnalysisInputs.GetAsync(analysisId));
+        Assert.Contains("Tak, Mikkel", body);
+        Assert.Single(factory.AnalysisInputs.All);
     }
 
     [Fact]
@@ -113,11 +141,11 @@ public sealed class OpenBankingEndpointsTests
         await using var factory = new OpenBankingWebApplicationFactory();
         factory.Provider.TransactionsFailure = new EnableBankingApiException(HttpStatusCode.InternalServerError);
 
-        var (status, _, problem) = await CompleteAuthorizationAsync(factory);
+        var (status, body) = await CompleteAuthorizationAsync(factory);
 
         Assert.Equal(HttpStatusCode.BadGateway, status);
-        Assert.True(Guid.TryParse(problem.GetProperty("analysisId").GetString(), out _));
-        Assert.False(problem.GetProperty("inputStored").GetBoolean());
+        Assert.Contains("Vi kunne ikke modtage dine oplysninger", body);
+        Assert.Matches(@"Reference: <code>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}</code>", body);
         Assert.Empty(factory.CallOrder);
     }
 
@@ -128,11 +156,11 @@ public sealed class OpenBankingEndpointsTests
         factory.AnalysisInputs.Failure = new AnalysisInputPersistenceException(
             "The analysis input could not be stored.", new Exception("Server=db-host;Password=secret"));
 
-        var (status, body, problem) = await CompleteAuthorizationAsync(factory);
+        var (status, body) = await CompleteAuthorizationAsync(factory);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
         Assert.DoesNotContain("db-host", body);
-        Assert.False(problem.GetProperty("inputStored").GetBoolean());
+        Assert.Contains("Vi kunne ikke modtage dine oplysninger", body);
         Assert.Null(factory.Analyser.ReceivedTransactions);
     }
 
@@ -143,15 +171,12 @@ public sealed class OpenBankingEndpointsTests
         factory.AnalysisResults.Failure = new AnalysisResultPersistenceException(
             "The analysis result could not be stored.", new Exception("Server=db-host;Password=secret"));
 
-        var (status, body, problem) = await CompleteAuthorizationAsync(factory);
+        var (status, body) = await CompleteAuthorizationAsync(factory);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
         Assert.DoesNotContain("db-host", body);
-        // A result that was not stored is not returned.
-        Assert.False(problem.TryGetProperty("flags", out _));
-        var analysisId = Guid.Parse(problem.GetProperty("analysisId").GetString()!);
-        Assert.True(problem.GetProperty("inputStored").GetBoolean());
-        Assert.NotNull(await factory.AnalysisInputs.GetAsync(analysisId));
+        Assert.Contains("Bankoplysninger modtaget", body);
+        Assert.Single(factory.AnalysisInputs.All);
         Assert.Equal(["store", "store-transactions", "analyse"], factory.CallOrder);
     }
 
@@ -162,11 +187,12 @@ public sealed class OpenBankingEndpointsTests
         factory.Transactions.Failure = new TransactionPersistenceException(
             "The transactions could not be stored.", new Exception("Server=db-host;Password=secret"));
 
-        var (status, body, problem) = await CompleteAuthorizationAsync(factory);
+        var (status, body) = await CompleteAuthorizationAsync(factory);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
         Assert.DoesNotContain("db-host", body);
-        Assert.True(problem.GetProperty("inputStored").GetBoolean());
+        Assert.Contains("Bankoplysninger modtaget", body);
+        Assert.Single(factory.AnalysisInputs.All);
         Assert.Null(factory.Analyser.ReceivedTransactions);
     }
 
@@ -177,12 +203,12 @@ public sealed class OpenBankingEndpointsTests
         factory.Provider.FirstPageOverride =
             "{\"transactions\":[{\"transaction_amount\":{\"amount\":\"secret\",\"currency\":\"DKK\"},\"credit_debit_indicator\":\"DBIT\"}]}";
 
-        var (status, body, problem) = await CompleteAuthorizationAsync(factory);
+        var (status, body) = await CompleteAuthorizationAsync(factory);
 
         Assert.Equal(HttpStatusCode.BadGateway, status);
         Assert.DoesNotContain("secret", body);
         // The raw data is kept so the failure can be investigated, but nothing is stored or analysed after it.
-        Assert.True(problem.GetProperty("inputStored").GetBoolean());
+        Assert.Single(factory.AnalysisInputs.All);
         Assert.Empty(factory.Transactions.Stored);
         Assert.Null(factory.Analyser.ReceivedTransactions);
         Assert.Equal(["store"], factory.CallOrder);
@@ -196,17 +222,28 @@ public sealed class OpenBankingEndpointsTests
         var response = await client.GetAsync("/api/open-banking/callback?code=code&state=unknown");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Linket er ikke længere gyldigt", await response.Content.ReadAsStringAsync());
     }
 
-    private static async Task<(HttpStatusCode Status, string Body, JsonElement Json)> CompleteAuthorizationAsync(
+    [Fact]
+    public async Task CallbackPageFont_IsServedFromTheApi()
+    {
+        await using var factory = new OpenBankingWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/fonts/sora-latin.woff2");
+
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("font/woff2", response.Content.Headers.ContentType!.MediaType);
+    }
+
+    private static async Task<(HttpStatusCode Status, string Body)> CompleteAuthorizationAsync(
         OpenBankingWebApplicationFactory factory)
     {
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         await client.GetAsync("/api/open-banking/authorizations?country=DK&aspspName=Demo%20Bank");
         var response = await client.GetAsync($"/api/open-banking/callback?code=code&state={factory.Provider.State}");
-        var body = await response.Content.ReadAsStringAsync();
-        using var document = JsonDocument.Parse(body);
-        return (response.StatusCode, body, document.RootElement.Clone());
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
     public sealed class OpenBankingWebApplicationFactory : WebApplicationFactory<Program>
@@ -258,6 +295,8 @@ public sealed class OpenBankingEndpointsTests
     public sealed class InMemoryAnalysisInputRepository(List<string> callOrder) : IAnalysisInputRepository
     {
         private readonly Dictionary<Guid, AnalysisInput> _analysisInputs = [];
+
+        public IReadOnlyCollection<AnalysisInput> All => _analysisInputs.Values;
 
         public Exception? Failure { get; set; }
 

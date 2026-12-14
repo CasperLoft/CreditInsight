@@ -172,17 +172,21 @@ https://localhost:7118/api/open-banking/authorizations?country=DK&aspspName=Mock
 The endpoint redirects to Enable Banking. After the user finishes or cancels consent, Enable Banking returns to the
 callback, and `OpenBankingAnalysisOrchestrator` runs these steps, synchronously and in this order:
 
-1. Creates the `analysisId` that identifies this run in logs, the database, the gRPC call and the response.
+1. Creates the `analysisId` that identifies this run in logs, the database and the gRPC call.
 2. Creates the provider session and fetches every transaction page of every authorized account from the preceding
    90 days, following each continuation key. A raw provider response page is one complete paginated HTTP response,
    not an individual bank transaction.
 3. Stores the session and every page unaltered as one analysis input, keyed by `analysisId`.
 4. Reads the stored input back and normalizes it in .NET (`EnableBankingTransactionNormalizer`) into provider-neutral
    transactions, then stores them as one row each in the `Transactions` table before analysis is requested.
-5. Sends those transactions to the analyser over gRPC and returns its result. The analyser never receives provider
+5. Sends those transactions to the analyser over gRPC and stores its result. The analyser never receives provider
    JSON or page positions.
 
-The response contains the analysis, not the raw provider data:
+The applicant's browser then shows a Danish confirmation page in Keyhole's style (`CallbackPage`). It greets the
+applicant by the first name of the account holder when the bank gives one, says that the bank data was received, and
+says that Keyhole will be in touch. It never shows the analysis or bank data, and it is not cached. To see the
+analysis, find the newest run with `GET /api/analyses` and open it with the result endpoint described above, which
+returns the analysis, not the raw provider data:
 
 ```json
 {
@@ -206,8 +210,7 @@ The response contains the analysis, not the raw provider data:
 `transactionIds` are the stable IDs of rows in the `Transactions` table. The ID is derived from the analysis, the
 account and the bank's `entry_reference`, so normalizing the same stored input again gives the same IDs. A transaction
 without a reference, or one that repeats a reference already seen in the same account, gets an ID derived from its
-position in the stored input instead. The analysis result is stored and can be retrieved through the result endpoint
-described above.
+position in the stored input instead.
 
 Each `Transactions` row has one amount in minor units (absolute, with a `Direction` of `Credit` or `Debit`), currency,
 dates, counterparty, description and `EntryReference`. The `Source*` columns (`SourceAccountId`, `SourcePageOrder`,
@@ -229,30 +232,32 @@ To confirm the stored input for a run, query the local database (for example fro
 ```sql
 SELECT AnalysisId, ProviderSessionId, RetrievedAtUtc
 FROM AnalysisInputs
-WHERE AnalysisId = '<analysisId from the response>';
+WHERE AnalysisId = '<analysisId from GET /api/analyses>';
 ```
 
 Then open the blob with Azure Storage Explorer or Rider's Azure plugin, connected to the local emulator.
 
 ### Errors
 
-Errors are problem responses with `analysisId` and `inputStored`. They never contain provider bodies, database
-messages or the analyser's error text.
+The callback answers every failure with a page for the applicant, and with a status code for monitoring. Pages never
+contain provider bodies, database messages or the analyser's error text; the log line for each failure carries the
+`analysisId` and whether the input was stored.
 
-| Failure | Status | `inputStored` |
+| Failure | Status | Page |
 |---|---|---|
-| Unknown or expired `state`, or consent not completed | 400 | – |
-| Enable Banking rejected a request | 502 | `false` |
-| The input could not be stored | 503 | `false` |
-| The stored input could not be read back for analysis | 503 | `true` |
-| The stored input could not be normalized (malformed provider data) | 502 | `true` |
-| The normalized transactions could not be stored | 503 | `true` |
-| The analyser is unreachable | 503 | `true` |
-| The analyser did not answer within `AnalysisService:TimeoutSeconds` | 504 | `true` |
-| The analyser rejected the input or failed | 502 | `true` |
+| Unknown, expired or already used `state` (also a reload of the page) | 400 | Link no longer valid |
+| Consent cancelled or not completed at the bank | 400 | Nothing was shared |
+| Enable Banking rejected a request | 502 | Not received, with `analysisId` as reference |
+| The input could not be stored | 503 | Not received, with `analysisId` as reference |
+| The stored input could not be read back for analysis | 503 | Received |
+| The stored input could not be normalized (malformed provider data) | 502 | Received |
+| The normalized transactions could not be stored | 503 | Received |
+| The analyser is unreachable | 503 | Received |
+| The analyser did not answer within `AnalysisService:TimeoutSeconds` | 504 | Received |
+| The analyser rejected the input or failed | 502 | Received |
 
-When `inputStored` is `true`, the raw data is in the database under `analysisId`, but nothing re-runs the analysis
-for it yet.
+Once the input is stored, the applicant's part is done, so the page confirms it even if a later step failed. The raw
+data is then in the database under `analysisId`, but nothing re-runs the analysis for it yet.
 
 ## Analysis contract (.NET ↔ Java gRPC)
 
