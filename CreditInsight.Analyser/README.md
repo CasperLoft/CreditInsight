@@ -274,7 +274,7 @@ without representing one.
 ## Merchant categorization
 
 The Analyser calls the separate Counterparties service synchronously before running rules. Configure
-`COUNTERPARTIES_ADDRESS` (default `localhost:9091`) and `COUNTERPARTIES_TIMEOUT` (default `PT12S`);
+`COUNTERPARTIES_ADDRESS` (default `localhost:9091`) and `COUNTERPARTIES_TIMEOUT` (default `PT24S`);
 Aspire supplies the endpoint. Transaction IDs must be unique within an analysis and are used as
 descriptor IDs. Results are joined by ID and exposed with the original MCC, Visa evidence,
 merchant label and its source and explanation. Missing, duplicate, unexpected, or inconsistent
