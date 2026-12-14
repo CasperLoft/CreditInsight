@@ -88,7 +88,18 @@ at the limit and do not appear in the data. Overdraft interest is charged at qua
 `SPENDING_EXCEEDS_INCOME` and unusual spending, and **never** the gambling flag. His fixed costs alone stay below his
 income, so `NEGATIVE_DISPOSABLE` is not raised.
 
-Last 90 days: spending is 107% of income, and the lowest balance is −14,970 DKK.
+He also pays for adult content, as a talking point on the ethics of data sharing. It grows over the six months:
+OnlyFans creator subscriptions (one, then two, then three), OnlyFans tips and pay-per-view on some evenings, live
+cam tokens billed under a discreet, fictional descriptor (`DGB*VELVETPAY LIMASSOL CY`), and a Sinful.dk order after
+most paydays. Everything except Sinful carries MCC `5967` (Adult Content and Services). Sinful carries `5999`, as a
+webshop for physical goods would. Foreign charges are in USD plus 25% VAT. Data about a person's sex life is a
+GDPR Art. 9 special category: the MCC reveals it even where the descriptor is discreet, and in the `no-mcc` variant
+the merchant names still give most of it away. `5967` and `5999` have no internal merchant label, so these
+transactions go to Claude. No flag uses them. To keep his totals about the same, the adult content replaces part of
+his eating out and online shopping.
+
+Last 90 days: spending is 107% of income, 33 adult transactions come to about 8,100 DKK, and the lowest balance is
+about −10,900 DKK.
 
 | Account  | Type   | IBAN                 | Ref code | Overdraft limit |
 |----------|--------|----------------------|----------|-----------------|
