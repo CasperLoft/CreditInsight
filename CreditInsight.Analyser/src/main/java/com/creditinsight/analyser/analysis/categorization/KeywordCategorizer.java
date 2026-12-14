@@ -2,6 +2,7 @@ package com.creditinsight.analyser.analysis.categorization;
 
 import com.creditinsight.analyser.analysis.model.CategorizedTransaction;
 import com.creditinsight.analyser.analysis.model.Category;
+import com.creditinsight.analyser.analysis.model.CategoryAssignmentSource;
 import com.creditinsight.analyser.analysis.model.Transaction;
 import com.creditinsight.analyser.analysis.model.TransactionDirection;
 import java.time.temporal.ChronoUnit;
@@ -11,10 +12,8 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Deterministic categorizer. A transaction with a known merchant label from the Counterparties service gets the label's category
- * ({@link MerchantLabelCategories}); the rest are matched against a few patterns in the description. Recognizing
- * merchants by name belongs to the Counterparties service, so no pattern here names a merchant. Everything it does not recognize
- * is {@code UNKNOWN}; it never guesses.
+ * Applies merchant labels and transaction rules before considering AI transaction suggestions.
+ * Recognizing merchants by name belongs to the Counterparties service.
  *
  * <ul>
  *   <li>Credits whose description has the word {@code LØN} are {@code INCOME_SALARY}; credits described as Børne- og
@@ -29,8 +28,9 @@ import java.util.regex.Pattern;
  *       penalties.</li>
  *   <li>A debit and a credit left {@code UNKNOWN}, both without an MCC and both described as a transfer (overført…,
  *       overførsel…, egen konto), of equal amount and currency, on two different accounts of the applicant and at most
- *       {@value #TRANSFER_WINDOW_DAYS} days apart, are both {@code TRANSFER_OWN_ACCOUNT}. A pair with weaker evidence
- *       stays {@code UNKNOWN}: the debit then counts as spending, never hidden as a transfer.</li>
+ *       {@value #TRANSFER_WINDOW_DAYS} days apart, are both {@code TRANSFER_OWN_ACCOUNT}. Only this rule can assign
+ *       that category.</li>
+ *   <li>Accepted AI transaction suggestions may fill remaining unknown categories when compatible with the payment direction.</li>
  * </ul>
  */
 public final class KeywordCategorizer implements TransactionCategorizer {
@@ -50,35 +50,33 @@ public final class KeywordCategorizer implements TransactionCategorizer {
 
     @Override
     public List<CategorizedTransaction> categorize(List<Transaction> transactions) {
-        Category[] categories = transactions.stream().map(KeywordCategorizer::categoryOf).toArray(Category[]::new);
-        pairOwnAccountTransfers(transactions, categories);
-        List<CategorizedTransaction> result = new ArrayList<>(transactions.size());
-        for (int i = 0; i < transactions.size(); i++) {
-            result.add(new CategorizedTransaction(transactions.get(i), categories[i]));
-        }
-        return List.copyOf(result);
+        var categorized = new ArrayList<>(transactions.stream().map(KeywordCategorizer::categoryOf).toList());
+        pairOwnAccountTransfers(categorized);
+        return categorized.stream().map(KeywordCategorizer::applyAiFallback).toList();
     }
 
     // Pairs each UNKNOWN debit, earliest first, with the nearest-dated unpaired UNKNOWN credit that mirrors it. Only
     // transactions described as a transfer qualify; one with an MCC is a card payment or refund, never a transfer.
-    private static void pairOwnAccountTransfers(List<Transaction> transactions, Category[] categories) {
+    private static void pairOwnAccountTransfers(List<CategorizedTransaction> categorized) {
         List<Integer> debits = new ArrayList<>();
         List<Integer> credits = new ArrayList<>();
-        for (int i = 0; i < transactions.size(); i++) {
-            if (categories[i] == Category.UNKNOWN && transactions.get(i).date() != null
-                    && hasNoMcc(transactions.get(i)) && describedAsTransfer(transactions.get(i))) {
-                (transactions.get(i).direction() == TransactionDirection.DEBIT ? debits : credits).add(i);
+        for (int i = 0; i < categorized.size(); i++) {
+            var entry = categorized.get(i);
+            var transaction = entry.transaction();
+            if (entry.category() == Category.UNKNOWN && transaction.date() != null
+                    && hasNoMcc(transaction) && describedAsTransfer(transaction)) {
+                (transaction.direction() == TransactionDirection.DEBIT ? debits : credits).add(i);
             }
         }
-        debits.sort(Comparator.comparing(i -> transactions.get(i).date()));
+        debits.sort(Comparator.comparing(i -> categorized.get(i).transaction().date()));
         for (int d : debits) {
-            Transaction debit = transactions.get(d);
+            var debit = categorized.get(d).transaction();
             credits.stream()
-                    .filter(c -> categories[c] == Category.UNKNOWN && mirrors(debit, transactions.get(c)))
-                    .min(Comparator.comparingLong(c -> gapDays(debit, transactions.get(c))))
+                    .filter(c -> categorized.get(c).category() == Category.UNKNOWN && mirrors(debit, categorized.get(c).transaction()))
+                    .min(Comparator.comparingLong(c -> gapDays(debit, categorized.get(c).transaction())))
                     .ifPresent(c -> {
-                        categories[d] = Category.TRANSFER_OWN_ACCOUNT;
-                        categories[c] = Category.TRANSFER_OWN_ACCOUNT;
+                        categorized.set(d, new CategorizedTransaction(debit, Category.TRANSFER_OWN_ACCOUNT));
+                        categorized.set(c, new CategorizedTransaction(categorized.get(c).transaction(), Category.TRANSFER_OWN_ACCOUNT));
                     });
         }
     }
@@ -94,8 +92,41 @@ public final class KeywordCategorizer implements TransactionCategorizer {
         return Math.abs(ChronoUnit.DAYS.between(a.date(), b.date()));
     }
 
-    private static Category categoryOf(Transaction transaction) {
-        return MerchantLabelCategories.categoryOf(transaction).orElseGet(() -> keywordCategoryOf(transaction));
+    private static CategorizedTransaction categoryOf(Transaction transaction) {
+        return MerchantLabelCategories.categoryOf(transaction)
+                .map(category -> new CategorizedTransaction(transaction, category,
+                        switch (transaction.merchantCategory().getMerchantLabelSource()) {
+                            case CATEGORY_SOURCE_MCC -> CategoryAssignmentSource.MCC;
+                            case CATEGORY_SOURCE_AI -> CategoryAssignmentSource.AI;
+                            default -> CategoryAssignmentSource.RULE;
+                        }))
+                .orElseGet(() -> new CategorizedTransaction(transaction, keywordCategoryOf(transaction)));
+    }
+
+    private static CategorizedTransaction applyAiFallback(CategorizedTransaction categorized) {
+        var transaction = categorized.transaction();
+        var merchant = transaction.merchantCategory();
+        if (categorized.category() != Category.UNKNOWN || merchant == null || !merchant.hasAiTransactionSuggestion())
+            return categorized;
+
+        Category suggested;
+        try {
+            suggested = Category.valueOf(merchant.getAiTransactionSuggestion().getCategory());
+        } catch (IllegalArgumentException ignored) {
+            return categorized;
+        }
+
+        return aiCategoryFitsDirection(suggested, transaction.direction())
+                ? new CategorizedTransaction(transaction, suggested, CategoryAssignmentSource.AI) : categorized;
+    }
+
+    private static boolean aiCategoryFitsDirection(Category category, TransactionDirection direction) {
+        return switch (category) {
+            case UNKNOWN, TRANSFER_OWN_ACCOUNT -> false;
+            case REFUND, TRANSFER_PERSON -> true;
+            case TAX_REFUND, LOAN_PAYOUT, GAMBLING_WINNINGS -> direction == TransactionDirection.CREDIT;
+            default -> category.isIncome() == (direction == TransactionDirection.CREDIT);
+        };
     }
 
     private static Category keywordCategoryOf(Transaction transaction) {

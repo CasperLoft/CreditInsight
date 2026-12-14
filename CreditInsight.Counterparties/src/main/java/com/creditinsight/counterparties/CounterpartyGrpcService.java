@@ -26,7 +26,9 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
     @Override public void categorizeMerchants(CategorizeMerchantsRequest request, StreamObserver<CategorizeMerchantsResponse> observer) {
         var response = CategorizeMerchantsResponse.newBuilder();
         var results = new ArrayList<MerchantCategory.Builder>();
-        var eligible = new LinkedHashMap<String, List<Integer>>();
+        var eligible = new LinkedHashMap<MerchantLabelProvider.Input, List<Integer>>();
+        var categories = request.getAiFallbackEnabled()
+                ? request.getAllowedTransactionCategoriesList().stream().distinct().toList() : List.<String>of();
         boolean incomplete = false;
         for (var descriptor : request.getDescriptorsList()) {
             var result = MerchantCategory.newBuilder().setDescriptorId(descriptor.getDescriptorId())
@@ -42,10 +44,29 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
             }
             boolean validMcc = !descriptor.hasMerchantCategoryCode()
                     || descriptor.getMerchantCategoryCode().matches("[0-9]{4}");
-            if (request.getAiFallbackEnabled() && validMcc && result.getMerchantLabel() == MerchantLabel.MERCHANT_LABEL_UNKNOWN) {
+            boolean needsTransactionContext = !categories.isEmpty() && switch (result.getMerchantLabel()) {
+                case MERCHANT_LABEL_PASSENGER_TRANSPORT, MERCHANT_LABEL_FITNESS_RECREATION,
+                     MERCHANT_LABEL_DIGITAL_MEDIA, MERCHANT_LABEL_TELECOMMUNICATIONS_PROVIDER,
+                     MERCHANT_LABEL_MEMBERSHIP_SERVICES -> true;
+                default -> false;
+            };
+            if (request.getAiFallbackEnabled() && validMcc
+                    && (result.getMerchantLabel() == MerchantLabel.MERCHANT_LABEL_UNKNOWN || needsTransactionContext)) {
                 var sanitized = sanitize(descriptor.getText());
-                if (sanitized.isEmpty()) incomplete = true;
-                else eligible.computeIfAbsent(sanitized, ignored -> new ArrayList<>()).add(results.size());
+                String direction = switch (descriptor.getDirection()) {
+                    case PAYMENT_DIRECTION_CREDIT -> "credit";
+                    case PAYMENT_DIRECTION_DEBIT -> "debit";
+                    default -> "";
+                };
+                if (categories.isEmpty()) direction = "";
+                String description = direction.isEmpty() ? "" : sanitizeDescription(descriptor.getDescription());
+                String visaCategory = direction.isEmpty() || !result.hasVisaMccMatch()
+                        ? "" : result.getVisaMccMatch().getTitle();
+                if (sanitized.isEmpty() && description.isEmpty() && visaCategory.isEmpty()) incomplete = true;
+                else {
+                    var input = new MerchantLabelProvider.Input(sanitized, description, direction, visaCategory);
+                    eligible.computeIfAbsent(input, ignored -> new ArrayList<>()).add(results.size());
+                }
             }
             results.add(result);
         }
@@ -64,18 +85,18 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
             else {
                 var executor = Executors.newFixedThreadPool(AI_MAX_CONCURRENT_BATCHES, Thread.ofVirtual().factory());
                 var futures = new ArrayList<Future<List<MerchantLabelProvider.Suggestion>>>();
-                var batches = new ArrayList<List<String>>();
-                var names = List.copyOf(eligible.keySet());
+                var batches = new ArrayList<List<MerchantLabelProvider.Input>>();
+                var inputs = List.copyOf(eligible.keySet());
                 var providerDeadline = callDeadline;
                 Context.CancellationListener cancellation = ignored -> futures.forEach(future -> future.cancel(true));
                 try {
-                    for (int start = 0; start < names.size(); start += AI_BATCH_SIZE) {
-                        var batch = List.copyOf(names.subList(start, Math.min(start + AI_BATCH_SIZE, names.size())));
+                    for (int start = 0; start < inputs.size(); start += AI_BATCH_SIZE) {
+                        var batch = List.copyOf(inputs.subList(start, Math.min(start + AI_BATCH_SIZE, inputs.size())));
                         batches.add(batch);
                         futures.add(executor.submit(() -> {
                             long remaining = providerDeadline.timeRemaining(TimeUnit.NANOSECONDS);
                             if (remaining <= 0) throw new TimeoutException("Provider budget expired");
-                            return provider.classify(batch, Duration.ofNanos(remaining));
+                            return provider.classify(batch, categories, Duration.ofNanos(remaining));
                         }));
                     }
                     context.addListener(cancellation, Runnable::run);
@@ -100,16 +121,19 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
                         if (suggestions == null || suggestions.size() != batch.size()) { incomplete = true; continue; }
                         for (int i = 0; i < batch.size(); i++) {
                             var suggestion = suggestions.get(i);
-                            MerchantLabel label = null;
-                            try { if (suggestion != null) label = MerchantLabel.valueOf(suggestion.label()); }
-                            catch (IllegalArgumentException | NullPointerException ignored) { }
-                            if (label == null || label == MerchantLabel.UNRECOGNIZED || label == MerchantLabel.MERCHANT_LABEL_UNSPECIFIED
-                                    || label == MerchantLabel.MERCHANT_LABEL_UNKNOWN || !"high".equals(suggestion.confidence())
-                                    || suggestion.explanation() == null || suggestion.explanation().isBlank() || suggestion.explanation().length() > 500) {
-                                incomplete = true; continue;
+                            var input = batch.get(i);
+                            var label = acceptedMerchantLabel(input, suggestion);
+                            var category = acceptedTransactionCategory(input, suggestion, categories);
+                            for (var index : eligible.get(input)) {
+                                var result = results.get(index);
+                                if (label == null && result.getMerchantLabel() == MerchantLabel.MERCHANT_LABEL_UNKNOWN)
+                                    incomplete = true;
+                                if (label != null && result.getMerchantLabel() == MerchantLabel.MERCHANT_LABEL_UNKNOWN) {
+                                    result.setMerchantLabel(label).setMerchantLabelSource(CategorySource.CATEGORY_SOURCE_AI)
+                                            .setExplanation(suggestion.explanation().strip());
+                                }
+                                if (category != null) result.setAiTransactionSuggestion(category);
                             }
-                            for (var index : eligible.get(batch.get(i))) results.get(index).setMerchantLabel(label)
-                                    .setMerchantLabelSource(CategorySource.CATEGORY_SOURCE_AI).setExplanation(suggestion.explanation().strip());
                         }
                     }
                 } finally {
@@ -122,13 +146,53 @@ class CounterpartyGrpcService extends CounterpartyServiceGrpc.CounterpartyServic
         for (var result : results) response.addResults(result);
         observer.onNext(response.setIncomplete(incomplete).build()); observer.onCompleted();
     }
-    // This filter is not a personal-data detector.
+    private static MerchantLabel acceptedMerchantLabel(MerchantLabelProvider.Input input,
+                                                        MerchantLabelProvider.Suggestion suggestion) {
+        if (input.merchant().isEmpty() || suggestion == null || !highConfidence(suggestion.confidence(), suggestion.explanation()))
+            return null;
+        try {
+            var label = MerchantLabel.valueOf(suggestion.label());
+            return switch (label) {
+                case UNRECOGNIZED, MERCHANT_LABEL_UNSPECIFIED, MERCHANT_LABEL_UNKNOWN -> null;
+                default -> label;
+            };
+        } catch (IllegalArgumentException | NullPointerException ignored) {
+            return null;
+        }
+    }
+
+    private static AiTransactionSuggestion acceptedTransactionCategory(MerchantLabelProvider.Input input,
+                MerchantLabelProvider.Suggestion suggestion, List<String> allowedCategories) {
+        if (input.direction().isEmpty() || suggestion == null || suggestion.category() == null
+                || "UNKNOWN".equals(suggestion.category()) || !allowedCategories.contains(suggestion.category())
+                || !highConfidence(suggestion.categoryConfidence(), suggestion.categoryExplanation()))
+            return null;
+        return AiTransactionSuggestion.newBuilder().setCategory(suggestion.category())
+                .setExplanation(suggestion.categoryExplanation().strip()).build();
+    }
+
+    private static boolean highConfidence(String confidence, String explanation) {
+        return "high".equals(confidence) && explanation != null && !explanation.isBlank() && explanation.length() <= 500;
+    }
+
+    // These filters are not a personal-data detector.
+    private static boolean rejectsText(String text) {
+        return text == null || text.length() > 256 || text.matches("(?is).*(https?://|www\\.|@).*");
+    }
+
+    static String sanitizeDescription(String description) {
+        if (rejectsText(description)) return "";
+        return Arrays.stream(description.replaceAll("[^\\p{L}\\p{M}\\p{N}]+", " ").strip().split(" "))
+                .filter(token -> token.codePoints().anyMatch(Character::isLetter))
+                .collect(java.util.stream.Collectors.joining(" ")).toLowerCase(Locale.ROOT);
+    }
+
     static String sanitize(String text) {
-        if (text == null || text.length() > 256 || text.matches("(?is).*(https?://|www\\.|@).*")) return "";
+        if (rejectsText(text)) return "";
         var out = new StringBuilder();
         for (var token : text.split("\\s+")) {
-            if (token.matches(".*\\d.*")) continue;
-            var cleaned = token.replaceAll("[^\\p{L}\\p{M}]", "");
+            if (token.matches(".*\\d.*") && !token.matches("(?iu)\\p{L}{0,3}\\d{1,2}\\p{L}{1,3}")) continue;
+            var cleaned = token.replaceAll("[^\\p{L}\\p{M}\\p{N}]", "");
             if (!cleaned.isEmpty()) { if (!out.isEmpty()) out.append(' '); out.append(cleaned); }
         }
         return out.toString().strip().toLowerCase(Locale.ROOT);

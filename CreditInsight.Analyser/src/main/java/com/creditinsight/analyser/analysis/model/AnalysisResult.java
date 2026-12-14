@@ -9,10 +9,11 @@ import java.util.List;
  */
 public record AnalysisResult(
         String analysisId, int transactionCount, AnalysisPeriod period, List<CurrencyTotal> currencyTotals,
-        List<CurrencyBudget> budgets, List<AnalysisFlag> flags) {
+        List<CurrencyBudget> budgets, List<AnalysisFlag> flags, List<CategorizedTransaction> categorizedTransactions) {
     public AnalysisResult {
         currencyTotals = List.copyOf(currencyTotals);
         budgets = List.copyOf(budgets);
         flags = List.copyOf(flags);
+        categorizedTransactions = List.copyOf(categorizedTransactions);
     }
 }

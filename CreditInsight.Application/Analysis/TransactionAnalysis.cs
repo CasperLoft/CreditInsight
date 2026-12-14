@@ -9,6 +9,7 @@ public sealed record TransactionAnalysisResult(
     // Defaults preserve compatibility with results stored before categorization existed.
     public CategorizationStatus CategorizationStatus { get; init; } = CategorizationStatus.Unknown;
     public IReadOnlyList<MerchantCategory> MerchantCategories { get; init; } = [];
+    public IReadOnlyList<TransactionCategoryComparison> TransactionCategories { get; init; } = [];
 }
 
 public enum CategorizationStatus { Unknown, Complete, Incomplete }
@@ -16,6 +17,11 @@ public enum CategorizationStatus { Unknown, Complete, Incomplete }
 public sealed record MerchantCategory(
     Guid TransactionId, string? MerchantCategoryCode, string Source, VisaMccMatch? VisaMatch,
     string MerchantLabel, string MerchantLabelSource, string Explanation);
+
+public sealed record TransactionCategoryComparison(
+    Guid TransactionId, string CategoryUsed, AiTransactionSuggestion? AiSuggestion, string? CategorySource = null);
+
+public sealed record AiTransactionSuggestion(string Category, string Explanation);
 
 public sealed record VisaMccMatch(string Code, string Title, uint PdfPage, string CatalogueEdition);
 

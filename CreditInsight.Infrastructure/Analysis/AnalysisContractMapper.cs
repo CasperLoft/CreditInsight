@@ -77,7 +77,20 @@ internal static class AnalysisContractMapper
                 category.HasMerchantCategoryCode ? category.MerchantCategoryCode : null,
                 category.Source.ToString(),
                 category.VisaMccMatch is { } visa ? new VisaMccMatch(visa.Code, visa.Title, visa.PdfPage, visa.CatalogueEdition) : null,
-                category.MerchantLabel.ToString(), category.MerchantLabelSource.ToString(), category.Explanation)).ToList()
+                category.MerchantLabel.ToString(), category.MerchantLabelSource.ToString(), category.Explanation)).ToList(),
+            TransactionCategories = result.TransactionCategories.Select(category => new TransactionCategoryComparison(
+                ParseTransactionId(category.TransactionId), category.CategoryUsed,
+                category.AiSuggestion is { } suggestion
+                    ? new AiTransactionSuggestion(suggestion.Category, suggestion.Explanation)
+                    : null,
+                category.CategorySource switch
+                {
+                    Proto.TransactionCategorySource.Rule => "Rule",
+                    Proto.TransactionCategorySource.Mcc => "Mcc",
+                    Proto.TransactionCategorySource.Ai => "Ai",
+                    Proto.TransactionCategorySource.Unknown => "Unknown",
+                    _ => null
+                })).ToList()
         };
     }
 

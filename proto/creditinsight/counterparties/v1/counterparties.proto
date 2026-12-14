@@ -17,12 +17,22 @@ message MerchantDescriptor {
   string text = 2;
   // Original four-digit merchant category code supplied by the caller.
   optional string merchant_category_code = 3;
+  string description = 4;
+  PaymentDirection direction = 5;
+}
+
+enum PaymentDirection {
+  PAYMENT_DIRECTION_UNSPECIFIED = 0;
+  PAYMENT_DIRECTION_CREDIT = 1;
+  PAYMENT_DIRECTION_DEBIT = 2;
 }
 
 message CategorizeMerchantsRequest {
   repeated MerchantDescriptor descriptors = 1;
   // Explicitly enables merchant AI fallback. Defaults to false.
   bool ai_fallback_enabled = 2;
+  // Category names from the Analyser taxonomy. Empty for merchant-only callers.
+  repeated string allowed_transaction_categories = 3;
 }
 
 // Provenance of Visa evidence or of a CreditInsight merchant label.
@@ -49,6 +59,14 @@ enum MerchantLabel {
   MERCHANT_LABEL_UTILITY_PROVIDER = 11;
   // ATMs and bank counters paying out cash (Visa MCC 6010 and 6011).
   MERCHANT_LABEL_CASH_DISBURSEMENT = 12;
+  MERCHANT_LABEL_GENERAL_RETAILER = 13;
+  MERCHANT_LABEL_PASSENGER_TRANSPORT = 14;
+  MERCHANT_LABEL_FITNESS_RECREATION = 15;
+  MERCHANT_LABEL_DIGITAL_MEDIA = 16;
+  MERCHANT_LABEL_INSURANCE_PROVIDER = 17;
+  MERCHANT_LABEL_TELECOMMUNICATIONS_PROVIDER = 18;
+  MERCHANT_LABEL_MEMBERSHIP_SERVICES = 19;
+  MERCHANT_LABEL_DRINKING_PLACE = 20;
 }
 
 message VisaMccMatch {
@@ -74,6 +92,12 @@ message MerchantCategory {
   CategorySource merchant_label_source = 7;
   // Explanation for an accepted AI label; empty for other sources.
   string explanation = 8;
+  AiTransactionSuggestion ai_transaction_suggestion = 9;
+}
+
+message AiTransactionSuggestion {
+  string category = 1;
+  string explanation = 2;
 }
 
 message CategorizeMerchantsResponse {
