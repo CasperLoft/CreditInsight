@@ -206,33 +206,43 @@ app.MapGet("/api/open-banking/callback", async (
     AuthorizationStateStore stateStore,
     OpenBankingAnalysisOrchestrator orchestrator,
     IOptions<EnableBankingOptions> options,
+    IHostApplicationLifetime lifetime,
     ILogger<Program> logger,
     CancellationToken cancellationToken) =>
 {
-    // The applicant's browser lands here, so every outcome is a page for the applicant, never analysis data.
-    if (string.IsNullOrWhiteSpace(state) || !stateStore.Consume(state))
+    // The applicant's browser lands here, so every outcome is a page for the applicant, never analysis data. A repeated
+    // request for the same state, such as a reload while the analysis runs, gets the first request's page, not an error.
+    var outcome = string.IsNullOrWhiteSpace(state) ? null : stateStore.CompleteOnce(state, CompleteAsync);
+    if (outcome is not { } started)
     {
         return CallbackPage.Expired();
     }
 
-    if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(code))
-    {
-        return CallbackPage.NotCompleted();
-    }
+    // The run uses the first request's scoped services, so that request waits for it even if the browser goes away.
+    return started.IsFirst ? await started.Outcome : await started.Outcome.WaitAsync(cancellationToken);
 
-    var lookbackDays = options.Value.TransactionLookbackDays;
-    try
+    async Task<CallbackPage> CompleteAsync()
     {
-        var completed = await orchestrator.RunAsync(code, lookbackDays, cancellationToken);
-        return CallbackPage.Received(completed.AccountHolderName, lookbackDays);
-    }
-    catch (OpenBankingAnalysisException exception)
-    {
-        var statusCode = OpenBankingAnalysisFailure.LogAndGetStatusCode(exception, logger);
-        // Once the bank data is stored the applicant's part is done: Keyhole can analyse it again from storage.
-        return exception.InputStored
-            ? CallbackPage.Received(exception.AccountHolderName, lookbackDays, statusCode)
-            : CallbackPage.NotReceived(statusCode, exception.AnalysisId);
+        if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(code))
+        {
+            return CallbackPage.NotCompleted();
+        }
+
+        var lookbackDays = options.Value.TransactionLookbackDays;
+        try
+        {
+            // Not the request's token: a reload or closed tab must not stop the run halfway.
+            var completed = await orchestrator.RunAsync(code, lookbackDays, lifetime.ApplicationStopping);
+            return CallbackPage.Received(completed.AccountHolderName, lookbackDays);
+        }
+        catch (OpenBankingAnalysisException exception)
+        {
+            var statusCode = OpenBankingAnalysisFailure.LogAndGetStatusCode(exception, logger);
+            // Once the bank data is stored the applicant's part is done: Keyhole can analyse it again from storage.
+            return exception.InputStored
+                ? CallbackPage.Received(exception.AccountHolderName, lookbackDays, statusCode)
+                : CallbackPage.NotReceived(statusCode, exception.AnalysisId);
+        }
     }
 });
 
