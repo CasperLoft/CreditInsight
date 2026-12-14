@@ -82,7 +82,7 @@ public sealed class AnalysisResultEndpointsTests
     }
 
     [Fact]
-    public async Task ClaudeCalls_ReturnStructuredTransactionsAndRemainDevelopmentOnly()
+    public async Task Details_ReturnResultTransactionsAndStructuredClaudeCallsAndRemainDevelopmentOnly()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
         var id = Guid.NewGuid();
@@ -104,10 +104,13 @@ public sealed class AnalysisResultEndpointsTests
         await factory.AnalysisResults.StoreAsync(new TransactionAnalysisResult(id, AnalysisStatus.Completed,
             new AnalysisSummary(0, [], null), []) { ClaudeCalls = calls }, DateTimeOffset.UtcNow);
         using var client = factory.CreateClient();
-        var text = await client.GetStringAsync($"/api/analyses/{id}/claude-calls");
+        var text = await client.GetStringAsync($"/api/analyses/{id}/details");
         using var json = JsonDocument.Parse(text);
         Assert.Equal(id, json.RootElement.GetProperty("analysisId").GetGuid());
-        var batches = json.RootElement.GetProperty("calls");
+        Assert.Equal("Completed", json.RootElement.GetProperty("result").GetProperty("status").GetString());
+        Assert.False(json.RootElement.GetProperty("result").TryGetProperty("claudeCalls", out _));
+        Assert.Equal(2, json.RootElement.GetProperty("transactions").GetArrayLength());
+        var batches = json.RootElement.GetProperty("claudeCalls");
         var mapped = batches[0].GetProperty("transactions");
         Assert.Equal(2, mapped.GetArrayLength());
         Assert.Equal(firstId, mapped[0].GetProperty("transactionId").GetGuid());
@@ -130,13 +133,13 @@ public sealed class AnalysisResultEndpointsTests
         Assert.Equal(JsonValueKind.Null, batches[2].GetProperty("raw").GetProperty("request").ValueKind);
         Assert.Equal("bad json", batches[2].GetProperty("raw").GetProperty("response").GetString());
         Assert.DoesNotContain("Spotify payment", await client.GetStringAsync($"/api/analyses/{id}/result"));
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/analyses/{Guid.NewGuid()}/claude-calls")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/analyses/{Guid.NewGuid()}/details")).StatusCode);
         using var production = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Production")).CreateClient();
-        Assert.Equal(HttpStatusCode.NotFound, (await production.GetAsync($"/api/analyses/{id}/claude-calls")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await production.GetAsync($"/api/analyses/{id}/details")).StatusCode);
     }
 
     [Fact]
-    public async Task ClaudeCalls_EmptyAndMissingTransactionsRemainReadable()
+    public async Task Details_EmptyClaudeCallsAndMissingTransactionsRemainReadable()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
         var id = Guid.NewGuid();
@@ -149,12 +152,13 @@ public sealed class AnalysisResultEndpointsTests
         await factory.AnalysisResults.StoreAsync(new TransactionAnalysisResult(emptyId, AnalysisStatus.Completed,
             new AnalysisSummary(0, [], null), []), DateTimeOffset.UtcNow);
         using var client = factory.CreateClient();
-        using var json = JsonDocument.Parse(await client.GetStringAsync($"/api/analyses/{id}/claude-calls"));
-        var transaction = json.RootElement.GetProperty("calls")[0].GetProperty("transactions")[0];
+        using var json = JsonDocument.Parse(await client.GetStringAsync($"/api/analyses/{id}/details"));
+        Assert.Empty(json.RootElement.GetProperty("transactions").EnumerateArray());
+        var transaction = json.RootElement.GetProperty("claudeCalls")[0].GetProperty("transactions")[0];
         Assert.Equal(missing, transaction.GetProperty("transactionId").GetGuid());
         Assert.Equal(JsonValueKind.Null, transaction.GetProperty("counterparty").ValueKind);
-        using var empty = JsonDocument.Parse(await client.GetStringAsync($"/api/analyses/{emptyId}/claude-calls"));
-        Assert.Empty(empty.RootElement.GetProperty("calls").EnumerateArray());
+        using var empty = JsonDocument.Parse(await client.GetStringAsync($"/api/analyses/{emptyId}/details"));
+        Assert.Empty(empty.RootElement.GetProperty("claudeCalls").EnumerateArray());
     }
 
     [Fact]

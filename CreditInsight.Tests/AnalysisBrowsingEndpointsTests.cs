@@ -64,7 +64,7 @@ public sealed class AnalysisBrowsingEndpointsTests
     }
 
     [Fact]
-    public async Task Transactions_ReturnsStoredTransactionsWithStringDirection()
+    public async Task Details_ReturnsStoredTransactionsWithStringDirection()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
         var analysisId = Guid.NewGuid();
@@ -74,9 +74,11 @@ public sealed class AnalysisBrowsingEndpointsTests
         await factory.Transactions.StoreAsync(analysisId, [transaction]);
         using var client = factory.CreateClient();
 
-        using var json = JsonDocument.Parse(await client.GetStringAsync($"/api/analyses/{analysisId}/transactions"));
+        using var json = JsonDocument.Parse(await client.GetStringAsync($"/api/analyses/{analysisId}/details"));
 
-        var item = Assert.Single(json.RootElement.EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("result").ValueKind);
+        Assert.Empty(json.RootElement.GetProperty("claudeCalls").EnumerateArray());
+        var item = Assert.Single(json.RootElement.GetProperty("transactions").EnumerateArray());
         Assert.Equal(transaction.TransactionId, item.GetProperty("transactionId").GetGuid());
         Assert.Equal(12345, item.GetProperty("amountMinor").GetInt64());
         Assert.Equal("Debit", item.GetProperty("direction").GetString());
@@ -87,27 +89,27 @@ public sealed class AnalysisBrowsingEndpointsTests
     }
 
     [Fact]
-    public async Task Transactions_UnknownAnalysis_ReturnsNotFound()
+    public async Task Details_UnknownAnalysis_ReturnsNotFound()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
         using var client = factory.CreateClient();
 
         Assert.Equal(HttpStatusCode.NotFound,
-            (await client.GetAsync($"/api/analyses/{Guid.NewGuid()}/transactions")).StatusCode);
+            (await client.GetAsync($"/api/analyses/{Guid.NewGuid()}/details")).StatusCode);
     }
 
     [Fact]
-    public async Task Transactions_ReadFailure_ReturnsGenericProblem()
+    public async Task Details_ReadFailure_ReturnsGenericProblem()
     {
         await using var factory = new OpenBankingWebApplicationFactory();
         factory.Transactions.ReadFailure = new InvalidOperationException("database host: secret-content");
         using var client = factory.CreateClient();
 
-        var response = await client.GetAsync($"/api/analyses/{Guid.NewGuid()}/transactions");
+        var response = await client.GetAsync($"/api/analyses/{Guid.NewGuid()}/details");
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Contains("The transactions could not be read", body);
+        Assert.Contains("The analysis details could not be read", body);
         Assert.DoesNotContain("secret-content", body);
     }
 
@@ -153,7 +155,7 @@ public sealed class AnalysisBrowsingEndpointsTests
 
     [Theory]
     [InlineData("/api/analyses")]
-    [InlineData("/api/analyses/3f2b8c1e-1111-4222-8333-444444444444/transactions")]
+    [InlineData("/api/analyses/3f2b8c1e-1111-4222-8333-444444444444/details")]
     public async Task OutsideDevelopment_EndpointsAreNotMapped(string path)
     {
         await using var factory = new OpenBankingWebApplicationFactory();
