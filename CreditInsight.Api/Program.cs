@@ -162,6 +162,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+// Serves the self-hosted Sora font of the callback page.
+app.UseStaticFiles();
 
 app.MapGet("/api/open-banking/authorizations", async (
     string country,
@@ -201,23 +203,30 @@ app.MapGet("/api/open-banking/callback", async (
     ILogger<Program> logger,
     CancellationToken cancellationToken) =>
 {
+    // The applicant's browser lands here, so every outcome is a page for the applicant, never analysis data.
     if (string.IsNullOrWhiteSpace(state) || !stateStore.Consume(state))
     {
-        return Results.BadRequest(new { error = "The authorization request is invalid or has expired." });
+        return CallbackPage.Expired();
     }
 
     if (!string.IsNullOrWhiteSpace(error) || string.IsNullOrWhiteSpace(code))
     {
-        return Results.BadRequest(new { error = "Bank authorization was not completed." });
+        return CallbackPage.NotCompleted();
     }
 
+    var lookbackDays = options.Value.TransactionLookbackDays;
     try
     {
-        return Results.Ok(await orchestrator.RunAsync(code, options.Value.TransactionLookbackDays, cancellationToken));
+        var completed = await orchestrator.RunAsync(code, lookbackDays, cancellationToken);
+        return CallbackPage.Received(completed.AccountHolderName, lookbackDays);
     }
     catch (OpenBankingAnalysisException exception)
     {
-        return OpenBankingAnalysisProblem.From(exception, logger);
+        var statusCode = OpenBankingAnalysisFailure.LogAndGetStatusCode(exception, logger);
+        // Once the bank data is stored the applicant's part is done: Keyhole can analyse it again from storage.
+        return exception.InputStored
+            ? CallbackPage.Received(exception.AccountHolderName, lookbackDays, statusCode)
+            : CallbackPage.NotReceived(statusCode, exception.AnalysisId);
     }
 });
 

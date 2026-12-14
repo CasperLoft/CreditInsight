@@ -32,7 +32,7 @@ public sealed class OpenBankingAnalysisOrchestrator(
     /// <see cref="TransactionNormalizationException"/>, <see cref="TransactionPersistenceException"/>,
     /// <see cref="TransactionAnalysisException"/> or <see cref="AnalysisResultPersistenceException"/> that caused it.
     /// </exception>
-    public async Task<TransactionAnalysisResult> RunAsync(
+    public async Task<CompletedOpenBankingAnalysis> RunAsync(
         string authorizationCode,
         int transactionLookbackDays,
         CancellationToken cancellationToken = default)
@@ -42,9 +42,12 @@ public sealed class OpenBankingAnalysisOrchestrator(
         var analysisId = Guid.NewGuid();
         using var _ = logger.BeginScope(new Dictionary<string, object> { ["AnalysisId"] = analysisId });
 
+        string? accountHolderName;
         try
         {
-            await collector.CollectAsync(analysisId, authorizationCode, transactionLookbackDays, cancellationToken);
+            var collected = await collector.CollectAsync(
+                analysisId, authorizationCode, transactionLookbackDays, cancellationToken);
+            accountHolderName = AccountHolderName.FromSession(collected.RawProviderSessionJson);
         }
         catch (Exception exception) when (exception is EnableBankingApiException or AnalysisInputPersistenceException)
         {
@@ -60,7 +63,7 @@ public sealed class OpenBankingAnalysisOrchestrator(
         }
         catch (AnalysisInputPersistenceException exception)
         {
-            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
+            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception, accountHolderName);
         }
 
         logger.LogInformation(
@@ -79,7 +82,7 @@ public sealed class OpenBankingAnalysisOrchestrator(
         }
         catch (Exception exception) when (exception is TransactionNormalizationException or TransactionPersistenceException)
         {
-            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
+            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception, accountHolderName);
         }
 
         logger.LogInformation("Stored {TransactionCount} normalized transactions for {AnalysisId}.",
@@ -92,7 +95,7 @@ public sealed class OpenBankingAnalysisOrchestrator(
         }
         catch (TransactionAnalysisException exception)
         {
-            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
+            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception, accountHolderName);
         }
 
         // Stored before it is returned, so a caller never sees a result that cannot be found again later.
@@ -102,7 +105,7 @@ public sealed class OpenBankingAnalysisOrchestrator(
         }
         catch (AnalysisResultPersistenceException exception)
         {
-            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception);
+            throw new OpenBankingAnalysisException(analysisId, inputStored: true, exception, accountHolderName);
         }
 
         logger.LogInformation(
@@ -112,17 +115,28 @@ public sealed class OpenBankingAnalysisOrchestrator(
             result.Summary.TransactionCount,
             result.Flags.Count);
 
-        return result;
+        return new CompletedOpenBankingAnalysis(result, accountHolderName);
     }
 }
+
+/// <param name="Result">The stored analysis result.</param>
+/// <param name="AccountHolderName">The holder name the bank gave for the authorized accounts, or null.</param>
+public sealed record CompletedOpenBankingAnalysis(TransactionAnalysisResult Result, string? AccountHolderName);
 
 /// <summary>
 /// A step of the open-banking analysis pipeline failed. <see cref="Exception.InnerException"/> identifies the step.
 /// </summary>
-public sealed class OpenBankingAnalysisException(Guid analysisId, bool inputStored, Exception innerException)
+public sealed class OpenBankingAnalysisException(
+    Guid analysisId,
+    bool inputStored,
+    Exception innerException,
+    string? accountHolderName = null)
     : Exception("The open-banking analysis pipeline failed.", innerException)
 {
     public Guid AnalysisId { get; } = analysisId;
+
+    /// <summary>The holder name the bank gave, when the failure came after the bank data was retrieved.</summary>
+    public string? AccountHolderName { get; } = accountHolderName;
 
     /// <summary>True when the raw provider data was stored before the failure, so it can be found by
     /// <see cref="AnalysisId"/>.</summary>

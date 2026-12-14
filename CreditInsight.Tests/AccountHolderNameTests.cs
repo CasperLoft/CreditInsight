@@ -23,4 +23,20 @@ public sealed class AccountHolderNameTests
         Assert.Equal(AccountHolderName.MaxLength, name!.Length);
         Assert.EndsWith("…", name);
     }
+
+    [Theory]
+    [InlineData("Sofie Nielsen", "Sofie")]
+    [InlineData("MIKKEL HANSEN", "Mikkel")]
+    [InlineData("søren kierkegaard", "Søren")]
+    [InlineData("ANNE-SOFIE JENSEN", "Anne-Sofie")]
+    [InlineData("McKenzie Ørsted", "McKenzie")]
+    [InlineData("Sofie Nielsen, Mikkel Sørensen", "Sofie")]
+    [InlineData("  Sofie", "Sofie")]
+    [InlineData("A/S Hansen ApS", null)]
+    [InlineData("J. Hansen", null)]
+    [InlineData("1234 5678", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void FirstName_GivesTheFirstNameToGreetBy(string? holderName, string? expected) =>
+        Assert.Equal(expected, AccountHolderName.FirstName(holderName));
 }
