@@ -8,6 +8,23 @@ descriptors, because the Counterparties service has to recognize real merchants.
 
 ## Personas
 
+### UC1-01: synthetic two-account budget fixture
+
+`generate_uc1_fixture.py` uses the same Mock ASPSP format as the personas below. It creates a fictional salary,
+rent, utility bill, groceries, restaurant purchase and a transfer between two accounts. Generate and upload it:
+
+```
+python3 tools/mock-aspsp/generate_uc1_fixture.py 2026-12-15 /tmp/creditinsight-uc1-realistic.json
+```
+
+Choose an end date within the configured 90-day retrieval window and authorize both accounts. The seven transactions
+cover 25,000 DKK salary, 7,500 rent, 500 electricity, 2,000 groceries, 600 dining and a 1,000 transfer between the
+accounts. Expected across both accounts: incoming 26,000 DKK, outgoing 11,600 DKK and net 14,400 DKK. The transfer
+appears once in each direction and is excluded from the categorized budget. Expected budget: income 25,000 DKK,
+fixed costs 8,000 DKK, variable spending 2,600 DKK, disposable 17,000 DKK and remaining 14,400 DKK.
+These are expected results, not an end-to-end pass. Categorization status and any incomplete-categorization flag
+depend on the service and AI configuration; run without AI for the deterministic baseline.
+
 ### Mikkel Sørensen: gambling
 
 `generate_dk_gambling.py` → `mock-aspsp-dk-gambling.json`
